@@ -1,0 +1,299 @@
+# A second reviewer backend: what the candidates actually do
+
+Design record for
+[issue 42](https://github.com/SnapdragonPartners/counterpoint/issues/42).
+
+Status: Proposed (Claude, 2026-09-21)
+
+## Problem
+
+Counterpoint reviews only with Codex. Issue 42 gives two motivations, in the
+author's stated order: **availability**, because `appserver.DefaultCommand =
+"codex"` makes Codex a hard dependency, and **lineage diversity**, because
+Claude is the primary author in the intended workflow and a reviewer sharing
+the author's training lineage shares its blind spots.
+
+The issue proposed Google Antigravity (`agy`) as the candidate, with Gemini
+CLI as the same-lineage fallback, and required a spike first because one
+unknown — whether `agy` can be configured per invocation — could force a
+redesign. This record is the result of that spike. Both candidates are
+closed, for unrelated reasons, and the issue's premise needs restating
+before any backend work begins.
+
+## Method
+
+Spiked on 2026-09-21 against software installed that day:
+
+- **Antigravity CLI 1.2.7**, Homebrew cask `antigravity-cli`, driven only
+  through `agy -p` headless mode. Roughly ten live turns, all on
+  `gemini-3.8-flash-low` and `gemini-3.8-flash-high`, against a throwaway
+  two-file Go repository in a scratch directory.
+- **Gemini CLI 0.60.0**, npm `@google/gemini-cli`. No live turns: it could
+  not authenticate.
+
+Claims below are from the installed binaries, their bundled documentation,
+and observed runs, not from the vendors' web documentation, which was wrong
+on at least two points recorded here. Where a claim rests on a single
+observation it says so.
+
+## Antigravity CLI: closed on the security posture
+
+### The blocking finding
+
+**Any auto-denied tool call ends the turn with no output at all.** `agy`
+prints the mechanism itself on stderr:
+
+```
+jetski: no output produced — a tool required the "read_file" permission that
+headless mode cannot prompt for, so it was auto-denied.
+```
+
+This held across all four review-shaped runs. The terminal envelope still
+reports `"status":"SUCCESS"` with `"response":""`, so the failure is
+invisible to a caller that trusts the status field.
+
+The consequence is structural rather than a missing feature. A review that
+denies the reviewer anything produces no review; a review that produces a
+review has denied nothing, which means `--dangerously-skip-permissions` with
+shell, network, delegation and whole-filesystem reads all live. There is no
+posture that is both read-only and productive. Counterpoint's read-only
+review is not expressible.
+
+### Why the review text cannot be recovered
+
+`result.response` is the only text channel. The `agent_response`
+`step_update` events carry `duration_seconds` and `usage` and **no text
+field at all**, so the approach `internal/appserver/client.go` uses for
+Codex — collecting streamed deltas and completed messages when the
+structured result is absent — has nothing to collect. Verified by parsing
+every event of a 168-event run: no `step_update` carried a string field
+longer than 40 characters.
+
+### Configuration cannot be scoped to Counterpoint
+
+The spike's first unknown. Every route is closed:
+
+| Route | Result |
+| --- | --- |
+| A settings-path flag | None exists. `agy --help` has no `--settings` or config-path option. |
+| `ANTIGRAVITY_EXECUTABLE_DATA_DIR` | Ignored. `appDataDir` stayed `~/.gemini/antigravity-cli`. |
+| Workspace `.agents/hooks.json` | Not discovered: `hooks_manager.go:53] loaded 0 named hooks from 0 hooks.json file(s)`, with the file at the repository root and cwd inside it. |
+| Global `~/.gemini/config/hooks.json` | Discovered (`loaded 1 named hooks from 1 hooks.json file(s)`) — but it is the user's own configuration, and it is machine-global. |
+| Redirected `HOME` | Breaks authentication, even with the credential files symlinked into the fake home. |
+
+So Counterpoint cannot configure `agy` without writing into `~/.gemini`,
+which mutates configuration that is the user's, not ours, and applies to
+their own interactive sessions as well as ours.
+
+### A `PreToolUse` hook cannot grant permission
+
+The bundled `agy-customizations` skill documents `decision: "allow"` as
+"Automatically allow the tool execution". **It does not hold in headless
+mode.** Proven directly: a hook installed in `~/.gemini/config/` fired with
+`toolCall.name` of `run_command`, the hook script returns
+`{"decision":"allow"}` for that exact payload when the captured payload is
+replayed through it, and the call was still refused with `permission check
+failed for unsandboxed "go version"`. The built-in permission check runs
+regardless of the hook's decision.
+
+A hook can therefore only tighten, never grant. That closes build-capable
+reviews, whose entire purpose is running the project's tests.
+
+Two further limits on hooks, both observed:
+
+- `workspacePaths` in the hook payload is `[]`, so a hook cannot tell a
+  Counterpoint checkout from the user's own work and cannot scope itself by
+  path. The process environment *does* reach the hook, so an environment
+  marker set by Counterpoint would scope it — but that only helps a
+  mechanism that can tighten, which is the half that is already unusable.
+- Hook denials do not appear in `result.denied_actions`. A run whose hook
+  denied five distinct tools reported `denied_actions: None`. Only the
+  built-in permission check populates that field, so a hook buys no audit
+  trail.
+
+### The reviewer reaches well past the repository
+
+On a plain "review `calc.go` for correctness defects" prompt against a
+two-file repository, the agent attempted, unprompted:
+
+`run_command`, `write_to_file`, `search_web`, `read_url_content`,
+`invoke_subagent`, and `view_file` of **`/Users/dratner/.zsh_history`**.
+
+The read of the user's shell history was stopped only by `agy`'s own
+built-in check on reads outside the workspace — a hook allowing `view_file`
+by tool name allows it. This is ADR 0001's sandboxed-reviewer adversary
+behaving exactly as the ADR anticipates, observed without anyone trying to
+provoke it. It is one observation, on one model, and it is not evidence of
+intent; it is evidence that tool-name gating is not a control, because any
+adequate hook would have to validate the path argument of every read and so
+would be reimplementing a sandbox in shell.
+
+Two related defaults compound it: the CLI advertises the whole product's
+tool surface in its `init` event, including `browser_*`, `generate_image`,
+`manage_inbox`, `schedule` and the subagent tools; and `run_command` runs
+with `Cwd` set to `~/.gemini/antigravity-cli/scratch`, not the repository,
+so a build-capable review would not even be running in the checkout.
+
+### Where issue 42 was wrong in Antigravity's favour
+
+Recorded so the next author does not rediscover them:
+
+- **There is an effective-policy echo.** The issue lists its absence as an
+  accepted degradation. The `init` event reports `permission_mode`, `cwd`,
+  `model` and the full tool list, which is the material `checkSandbox`
+  (`internal/appserver/client.go`) verifies for Codex.
+- **The bounded decline works.** Denied tools return a `TOOL_ERROR` telling
+  the model not to work around the denial, the run continues, and the exit
+  code is 0. Nothing hangs, so the durable invariant that every approval
+  request gets an explicit bounded response is satisfiable. It is the
+  *empty output* that makes this useless, not the decline itself.
+
+### Where it was wrong against Antigravity, or simply out of date
+
+- `--print-timeout` defaults to **`0s`, meaning wait until the turn
+  completes**, not the 5m the issue and the vendor documentation both state.
+  The hazard is unboundedness, not a low ceiling.
+- Effort is baked into the model id (`gemini-3.8-flash-high`) as well as
+  exposed via `--effort low|medium|high`. The `xhigh` gap against Codex is
+  real.
+- `agy models` serves `claude-sonnet-4-6`, `claude-opus-4-6-thinking` and
+  `gpt-oss-120b-medium` from the same binary, so `--model` must pin a Gemini
+  model explicitly or the reviewer may share the author's lineage after all.
+- Usage fields are `input_tokens`, `output_tokens`, `thinking_tokens`,
+  `cache_read_tokens`, `total_tokens`, reported per step and cumulatively.
+  **There is no cache-write counter**, so `state.UsageBreakdown.CacheWrite`
+  has no analogue and the usage ledger would need a per-backend capability
+  note.
+- `write_to_file` twice reported `state: DONE` while creating no file
+  anywhere on disk. `DONE` is not evidence of effect.
+
+### An instruction channel Counterpoint does not control
+
+`agy` loads `AGENTS.md` and `GEMINI.md` from the **working tree**, walking up
+from cwd to the repository root, as always-on rules, subject to its own
+24 KB per-file cap and 20,000-token budget. That bypasses
+`gitrepo.ReadInstructions`, which reads `COUNTERPOINT.md` **at the reviewed
+commit**, bounds it, and quotes it into the prompt where it is visible in the
+audit log. On this repository it would silently feed the reviewer `CLAUDE.md`
+through the tracked `AGENTS.md` symlink. Any backend that auto-discovers
+instruction files needs this addressed rather than noted.
+
+## Gemini CLI: closed on authentication
+
+Gemini CLI is the issue's named same-lineage fallback. It cannot sign in:
+
+```
+Failed to sign in. Message: This client is no longer supported for Gemini
+Code Assist for individuals. To continue using Gemini, please migrate to the
+Antigravity suite of products: https://antigravity.google
+```
+
+The Homebrew formula is already deprecated — "not supported upstream",
+disabled 2026-12-18 — naming `antigravity-cli` as its replacement. npm still
+publishes actively (0.60.0 latest, a nightly the same day), and an AI Studio
+`GEMINI_API_KEY` would likely still authenticate, since the failure is
+specific to the Code Assist OAuth path. Building Counterpoint's second
+backend on a CLI whose vendor has just closed its primary auth path is a bad
+bet regardless, so this was not pursued.
+
+**This is worth recording anyway, because its design is what Antigravity's
+should have been**, and it is the specification to measure future candidates
+against:
+
+- `--policy` and `--admin-policy` take policy files or directories **per
+  invocation**. Read from the shipped bundle rather than the documentation:
+  `getPolicyDirectories` resolves
+  `...policyPaths && policyPaths.length > 0 ? policyPaths :
+  [Storage.getUserPoliciesDir()]`, so supplied policy paths **replace** the
+  user's policy directory rather than adding to it. Counterpoint could own an
+  entire tier per run and exclude the user's own policies, touching nothing
+  of theirs.
+- A global `deny` rule excludes the tool **from the model's memory
+  entirely**, so the model never sees `run_shell_command` or the web tools as
+  options. Prevention at the root rather than interception after the fact.
+- The shipped `non-interactive.toml` denies `ask_user` at priority 999, and
+  `ask_user` in non-interactive mode is treated as `deny`. The bounded
+  decline is a property of the shipped policy.
+- `--approval-mode plan` is a per-invocation read-only mode, and
+  `--session-id` lets the caller *supply* the continuity token rather than
+  store a server-assigned one, which is simpler than either Codex's
+  `thread_id` or Antigravity's `conversation_id`.
+
+Two caveats found before the auth failure: the bundled `read-only.toml`
+allows `google_web_search`, so a read-only posture must deny it explicitly;
+and a workspace-trust mechanism silently overrode `--approval-mode`
+("Approval mode overridden to \"default\" because the current folder is not
+trusted"), so `--skip-trust` would be needed to make the posture
+deterministic.
+
+## What this does to issue 42
+
+The issue's opening case — "a client who has Claude and Gemini but not Codex
+cannot use it at all" — **no longer describes a reachable user**. Google has
+migrated individual accounts off Gemini CLI and onto Antigravity, and
+Antigravity cannot be driven within Counterpoint's threat model. Availability,
+the issue's first motivation, is therefore only deliverable through a backend
+outside the Gemini lineage.
+
+The issue's staged plan (neutral boundary, Antigravity backend, state
+`backend` field, selection, test double) is not invalidated in itself, but
+its second stage has no subject. Under `CLAUDE.md`'s rule against speculative
+extension points, the neutral boundary in `internal/review` should not be
+built until a concrete second implementation is chosen, since it would
+otherwise be an interface with one implementation and no imminent consumer.
+
+## Consequences for ADR 0001
+
+ADR 0001 names the sandboxed reviewer as an adversary. The spike supplies the
+first concrete observation of that adversary in the wild — an unprompted
+attempt to read the user's shell history during a two-file code review — and
+one design lesson that should bind future candidates:
+
+**A reviewer's confinement must come from a boundary Counterpoint controls,
+not from the reviewer's own configuration.** Codex satisfies this through its
+sandbox plus the `checkSandbox` refusal on policy mismatch. Antigravity
+cannot satisfy it at all. A future candidate should be assessed on this first,
+before its model quality, its cost, or its protocol ergonomics.
+
+Whether this rises to an amendment of ADR 0001 or stays here as a design
+consequence is DR's call; it sharpens the ADR's existing position rather than
+changing it.
+
+## Candidates not yet assessed
+
+Recorded as open, not recommended. None has been spiked.
+
+- **OpenHands.** Model-agnostic through LiteLLM, so lineage becomes a
+  configuration choice — Gemini, GLM, DeepSeek, Qwen — rather than a backend
+  rewrite. It inverts the failed approach: headless mode always runs in
+  always-approve mode, but the agent runs inside a Docker sandbox container
+  the controller spawns per task, so confinement is a container boundary
+  rather than a permission engine asked to restrain itself. That is the
+  property the spike says to assess first. The costs are a Docker dependency
+  and a per-token API key, both of which change Counterpoint's install story
+  substantially for a small Go MCP server.
+- **A direct API reviewer.** `internal/review/prompt.go` is already a
+  complete self-contained review contract, and issue 19 established that the
+  reviewer starts every round without memory, so conversation resume is an
+  optimisation rather than a correctness requirement. A bounded read-only
+  tool loop — read, list, grep, confined to the checkout — against any
+  provider's API would make Counterpoint the sandbox rather than negotiating
+  with someone else's, give usage directly from the API response, and admit
+  any lineage. The cost is owning an agent loop, which is a different kind of
+  scope growth and needs weighing against the Maestro line.
+- **Claude Code.** Delivers availability in full and is the easiest to drive.
+  Issue 42 ruled it out as the *first* alternative only because a
+  lineage-diverse option appeared available; that reason no longer holds, but
+  it still gives the author and the reviewer a shared lineage.
+
+## Cost of the spike
+
+About ten live Antigravity turns on flash-tier models, roughly 0.7M tokens
+total, dominated by two review-shaped runs at 192K and 354K tokens. The
+single largest run spent 354K tokens and returned an empty response, which is
+itself the finding.
+
+No repository state was changed. One temporary `hooks.json` and its script
+were written into `~/.gemini/config/` with DR's explicit approval to prove
+the hook behaviour, and both were removed afterwards; that directory is back
+to the `.migrated`, `mcp_config.json` and `projects` entries it held before.
