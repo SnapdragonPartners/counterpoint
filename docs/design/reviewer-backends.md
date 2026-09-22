@@ -259,9 +259,31 @@ Whether this rises to an amendment of ADR 0001 or stays here as a design
 consequence is DR's call; it sharpens the ADR's existing position rather than
 changing it.
 
-## Candidates not yet assessed
+## Direction after the spike
 
-Recorded as open, not recommended. None has been spiked.
+DR chose a fourth option not in the list below: **a standalone agent built on
+Maestro's own agent stack**, which Maestro's Phase 3 work is developing and
+whose extraction as a reusable package is roadmap item 16. Counterpoint
+becomes an external consumer rather than adopting another vendor's CLI.
+
+This is the direction the spike's central finding points at. Maestro's ADR
+0030 routes every agent-requested effect through one boundary that records
+intent and validates policy, and its ADR 0032 makes that boundary the single
+versioned wire contract every agent reaches its host through — so confinement
+is specified by the host rather than requested from the reviewer's own
+configuration. It is also the one option where Counterpoint can state its
+requirements before the thing is built.
+
+What Counterpoint needs is recorded in
+[`docs/requirements-maestro-agent.md`](../requirements-maestro-agent.md), for
+DR to pass to the Maestro team. Consuming an agent is not adopting a factory:
+that document's non-requests list is as load-bearing as its requests, because
+`CLAUDE.md` is explicit that Counterpoint must not become Maestro.
+
+### Alternatives that stay open
+
+Recorded as the options available when the spike closed, in case the Maestro
+direction does not converge. None was spiked.
 
 - **OpenHands.** Model-agnostic through LiteLLM, so lineage becomes a
   configuration choice — Gemini, GLM, DeepSeek, Qwen — rather than a backend
