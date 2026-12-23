@@ -88,19 +88,21 @@ So Counterpoint cannot configure `agy` without writing into `~/.gemini`,
 which mutates configuration that is the user's, not ours, and applies to
 their own interactive sessions as well as ours.
 
-### A `PreToolUse` hook cannot grant permission
+### A `PreToolUse` hook did not grant permission
 
 The bundled `agy-customizations` skill documents `decision: "allow"` as
-"Automatically allow the tool execution". **It does not hold in headless
-mode.** Proven directly: a hook installed in `~/.gemini/config/` fired with
+"Automatically allow the tool execution". **It did not hold for the command
+tested in headless mode.** A hook installed in `~/.gemini/config/` fired with
 `toolCall.name` of `run_command`, the hook script returns
 `{"decision":"allow"}` for that exact payload when the captured payload is
 replayed through it, and the call was still refused with `permission check
-failed for unsandboxed "go version"`. The built-in permission check runs
-regardless of the hook's decision.
+failed for unsandboxed "go version"`. For that call the built-in permission
+check ran regardless of the hook's decision.
 
-A hook can therefore only tighten, never grant. That closes build-capable
-reviews, whose entire purpose is running the project's tests.
+In that test a hook could tighten and not grant. Other tools and permission
+paths were not tested, so this does not prove that no build-capable
+configuration exists. It does mean the documented route to one failed on the
+kind of command a build review consists of, which is enough not to adopt it.
 
 Two further limits on hooks, both observed:
 
@@ -108,7 +110,7 @@ Two further limits on hooks, both observed:
   Counterpoint checkout from the user's own work and cannot scope itself by
   path. The process environment *does* reach the hook, so an environment
   marker set by Counterpoint would scope it — but that only helps a
-  mechanism that can tighten, which is the half that is already unusable.
+  mechanism that can tighten, and tightening is not what a build review needs.
 - Hook denials do not appear in `result.denied_actions`. A run whose hook
   denied five distinct tools reported `denied_actions: None`. Only the
   built-in permission check populates that field, so a hook buys no audit

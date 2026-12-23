@@ -68,7 +68,7 @@ as the case that proves standalone use. Nothing in this document is a demand,
 and several items may already be satisfied by decisions Counterpoint has
 misread from outside.
 
-Items 1–3, 5–8 and 14 are adoption gates: a first, read-only backend must
+Items 1–8, 10 and 14 are adoption gates: a first, read-only backend must
 deliver every one of them. Some can be met by the agent or by the adapter
 Counterpoint writes around it:
 
@@ -76,9 +76,11 @@ Counterpoint writes around it:
 | --- | --- |
 | 1, standalone operation | The agent. |
 | 2, 3, 7, 14: one confinement boundary | The host side, meaning Counterpoint's adapter or a sandbox it controls. The agent must be able to run inside it. |
+| 4, strict model selection | The agent or the adapter: whichever chooses the provider must refuse an unavailable model, and the effective model must be reported so the adapter can fail the round on a mismatch. |
 | 5, the prompt comes from the host | The agent must accept literal instructions; the adapter supplies them. |
 | 6, no auto-loaded instructions | The agent, or an adapter that can turn the loading off and verify that it is off. |
 | 8, a usable verdict | The adapter can enforce it by failing a round with no text, as Counterpoint does today (`ErrNoReviewText`), provided the agent returns its final text. |
+| 10, a deadline and bounded shutdown | The adapter can enforce it by killing the child process, with no particular cancellation wire format, provided the agent leaves nothing running behind it. |
 
 Item 15 is needed for parity with the Codex backend but not for a first,
 read-only adoption. The rest are what a good consumer experience requires.
@@ -93,8 +95,11 @@ been published as a standalone agent library, so "not built" above describes
 ## 1. Standalone operation with no Orchestrator and no data plane
 
 - **What**: the agent must run against a host that is not Maestro — no
-  Postgres, no artifact registry, no Epic or Story rows, no lease, no
-  principal registry. The requirement is that independence, not a protocol.
+  Postgres, no artifact registry, no Epic or Story rows, no lease from a
+  Maestro control plane, no principal registry. A claim or fence the agent
+  library takes locally, in a store the host supplies, is acceptable:
+  `maestro-agents` requires one for every activation, its standalone host
+  included. The requirement is that independence, not a protocol.
   How Counterpoint talks to the agent is an integration choice still to be
   made: the ADR 0032 wire contract, or the Go host interfaces and JSON forms
   that `maestro-agents` documents (its ADR 0024 and `docs/contract.md`).
@@ -148,8 +153,8 @@ been published as a standalone agent library, so "not built" above describes
 - **What**: one boundary, which items 2, 7, 14 and 15 all refer to. The
   reviewer can reach only the resources the host explicitly grants, and in a
   read-only review every grant is read-only. The grants are the reviewed
-  directory (item 2) and Git access to the named commits (item 14), nothing
-  else. The host enforces this in one of two ways: file access is a mediated
+  directory (item 2) and the reviewed repository's Git storage (item 14),
+  nothing else. The host enforces this in one of two ways: file access is a mediated
   action whose target path the host validates before the read, or the agent
   runs inside containment that makes everything ungranted unreachable. Either
   is acceptable; relying on the agent's own good behaviour is not. Granting a
@@ -192,8 +197,10 @@ been published as a standalone agent library, so "not built" above describes
   already separates the route, the served offering and the underlying model,
   which is a better-shaped answer than any CLI offers; the ask is only that
   the strictness be available to the host.
-- **Contract impact**: likely already provided by §3. The refusal-rather-than-
-  fallback half may be routing policy (#272) rather than contract.
+- **Contract impact**: partly additional. ADR 0032 §3 records the requested
+  and effective models as provenance, which exposes a mismatch but does not
+  refuse one. The refusal may belong to routing policy (#272) rather than the
+  contract.
 - **Response**: _pending_
 
 ## 5. The prompt comes from the host, not a prompt pack
@@ -207,9 +214,11 @@ been published as a standalone agent library, so "not built" above describes
   the reviewed commit. Counterpoint owns it, versions it with the code, and
   its text is the product. ADR 0031's pack identity, digests, installations
   and selector configuration are governance Counterpoint has no place for.
-- **Generality**: ADR 0031's built-in pack "ships EMPTY and declares no role
-  coverage", so a host-supplied prompt is the only path that works today for
-  anyone. Example agents will need it too.
+- **Generality**: any host whose prompt is its own product needs this, and
+  example agents are likely to. It is Counterpoint's standalone requirement,
+  not a workaround for ADR 0031's empty built-in pack: that pack resolves but
+  is not executable, and a Maestro installation can select another pack that
+  covers the role.
 - **Contract impact**: additional to the ADRs on the ADR 0032 path. ADR 0031
   fails dispatch when no pack resolves, and ADR 0032 binding decision 2 makes
   the prompt pack one of the invocation's explicit identities; an empty
@@ -399,10 +408,20 @@ been published as a standalone agent library, so "not built" above describes
 - **What**: the agent can run `git log`, `git diff` and `git show`, or
   host-provided equivalents, against the commits named in the prompt, and can
   read any file as of those commits. This is the second grant under item 3's
-  boundary. When the object database lies outside the reviewed directory, the
-  host either grants read-only access to that repository's Git storage alone
-  or serves the Git operations itself. It grants neither writes to the
-  repository nor access to the filesystem around it.
+  boundary, and its scope is the repository: the host grants read-only access
+  to the reviewed repository's Git storage, including when that lies outside
+  the reviewed directory, or serves the Git operations itself. It grants
+  neither writes to the repository nor access to the filesystem around it.
+- **Scope, decided**: granting the Git storage lets the reviewer read objects
+  and refs from other branches and worktrees of the same repository. That is
+  accepted, and filtering the storage down to the named history is not
+  required. ADR 0001 requires that the reviewer cannot modify the repository
+  or escape its writable roots; it does not treat other branches of the
+  repository under review as secret from the reviewer. With the network off
+  (item 7) the reviewer's only output is the review, which goes back to the
+  repository's own user. History beyond the branch is also ordinary review
+  evidence, such as when a line was introduced. A host that serves narrower
+  operations also satisfies this item.
 - **Why (Counterpoint)**: a review is of a commit, not of a directory.
   `internal/review/prompt.go` gives the reviewer a merge base and a tip and
   tells it to inspect the branch diff and history with Git rather than rely on
