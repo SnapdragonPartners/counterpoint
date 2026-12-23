@@ -43,6 +43,27 @@ func cleanGitEnv() []string {
 	return env
 }
 
+// The defect this filter prevents shows only when the suite runs under a Git
+// hook, so the filter is tested directly rather than through a commit.
+func TestCleanGitEnvDropsHookVariables(t *testing.T) {
+	for _, key := range []string{"GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE"} {
+		t.Setenv(key, "/elsewhere")
+	}
+	t.Setenv("COUNTERPOINT_TEST_KEPT", "yes")
+	kept := false
+	for _, kv := range cleanGitEnv() {
+		switch key, _, _ := strings.Cut(kv, "="); key {
+		case "GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE":
+			t.Errorf("cleanGitEnv kept %q", kv)
+		case "COUNTERPOINT_TEST_KEPT":
+			kept = true
+		}
+	}
+	if !kept {
+		t.Error("cleanGitEnv dropped an unrelated variable")
+	}
+}
+
 // newRepo builds a repository with one commit and returns it opened, with
 // the commit id.
 func newRepo(t *testing.T) (*gitrepo.Repository, string) {
