@@ -1,28 +1,31 @@
 +++
 title = "Counterpoint Requirements For A Standalone Maestro Agent"
-edit_date = "2026-09-21"
+edit_date = "2026-12-23"
 status = "live"
 type = "requirements"
-summary = "What Counterpoint needs from a standalone agent built on Maestro's agent stack, as an early external consumer that has no Orchestrator, no data plane, and no Story hierarchy — a host-enforced read-only workspace, a pinned non-Claude model identity, mediated file reads, a prompt supplied by the host, per-turn usage, and a published stub agent — with the evidence from two failed backend spikes behind each item and a response field per item for the Maestro team."
+summary = "What Counterpoint needs from a standalone agent built on Maestro's agent stack, as an early external consumer that has no Orchestrator, no data plane, and no Story hierarchy — a host-enforced read-only workspace, a pinned non-Claude model identity, confined file reads, read-only Git access to the named commits, a prompt supplied by the host, per-turn usage, and a published stub agent — with the evidence from two failed backend spikes behind each item and a response field per item for the Maestro team."
 +++
 
 # Counterpoint Requirements For A Standalone Maestro Agent
 
-Status: Proposed (Claude, 2026-09-21) — for DR to pass to the Maestro team;
+Status: Proposed (Claude, 2026-09-21; revised 2026-12-23) — for DR to pass to the Maestro team;
 no Maestro-side commitment is assumed or implied.
 
 ## Why Counterpoint is asking
 
 Counterpoint is a small Go MCP server that connects an authoring coding agent
 to a persistent local Codex review thread. It reviews only with Codex today,
-which makes Codex a hard dependency and gives every review a reviewer sharing
-the author's training lineage — Claude is the primary author in the intended
-workflow, and review is where correlated blind spots cost the most.
+which makes Codex a hard dependency: a user without it cannot run a review at
+all. Claude is the primary author in the intended workflow, so Codex already
+gives a reviewer from a different training lineage. A second backend has to
+preserve that, because review is where correlated blind spots cost the most.
 
 [Issue 42](https://github.com/SnapdragonPartners/counterpoint/issues/42)
 proposed a second backend and required a spike first. Both candidates are
-closed: Antigravity CLI cannot express a read-only review at all, and Gemini
-CLI can no longer authenticate individual accounts.
+closed on the paths tested: no tested Antigravity CLI configuration gave a
+read-only review that reliably returned a result, and Gemini CLI no longer
+authenticates individual Code Assist accounts. Neither result rules out a
+Gemini model reached another way.
 `docs/design/reviewer-backends.md` records the evidence in full. The spike's
 central finding is the reason this document exists:
 
@@ -30,11 +33,18 @@ central finding is the reason this document exists:
 > from the reviewer's own configuration.
 
 Every vendor CLI Counterpoint evaluated asks the host to *request* restraint
-through configuration the vendor owns. Maestro's Phase 3 work inverts that:
-ADR 0030 routes every agent-requested effect through one boundary that
-records intent and validates policy, and ADR 0032 makes that boundary the
-single versioned wire contract every agent reaches the host through. That is
-the property Counterpoint needs and could not buy.
+through configuration the vendor owns. Maestro's Phase 3 work starts from the
+host's side instead: ADR 0030 routes requests for Maestro-managed effects
+through one boundary that records intent and validates policy, and ADR 0032
+defines the versioned wire contract those requests travel over.
+
+That is the right foundation and not yet the property Counterpoint needs.
+Both ADRs exclude a runtime's own built-in tools and its direct network
+access from mediation; those are bounded only by containment and by what was
+granted (ADR 0030 §6, ADR 0032 binding decision 12). An agent could conform
+to both and still read outside the reviewed repository. Host-enforced
+containment (items 3 and 7) is therefore a condition of adoption that this
+document asks for, not a guarantee it assumes.
 
 Roadmap item 16 contemplates extracting the agent packages as a separate
 package with a standalone agent runtime, public APIs and example agents, on
@@ -58,8 +68,17 @@ as the case that proves standalone use. Nothing in this document is a demand,
 and several items may already be satisfied by decisions Counterpoint has
 misread from outside.
 
-Items 1–3 are load-bearing: without them Counterpoint cannot consume the
-agent at all. Items 4–13 are what a good consumer experience requires.
+Items 1–3, 7 and 14 are load-bearing: without them Counterpoint cannot
+consume the agent at all. Item 15 is needed for parity with the Codex backend
+but not for a first, read-only adoption. The rest are what a good consumer
+experience requires.
+
+Revised 2026-12-23 after review, against the Maestro ADRs at `c83b4d87`:
+several **Contract impact** fields had credited those ADRs with more than they
+decide, and items 14 and 15 were added. Since the first draft,
+[maestro-agents](https://github.com/SnapdragonPartners/maestro-agents) has
+been published as a standalone agent library, so "not built" above describes
+2026-09-21. It has not been assessed against this list.
 
 ## 1. Standalone operation with no Orchestrator and no data plane
 
@@ -133,9 +152,12 @@ agent at all. Items 4–13 are what a good consumer experience requires.
   consumer running an agent over code it does not fully trust — review,
   audit, security analysis, third-party repositories — needs this, and it is
   the one thing no vendor CLI Counterpoint tested could provide.
-- **Contract impact**: ADR 0030's boundary appears to be exactly right; the
-  ask is that the *file* tools go through it rather than being runtime-local.
-  ADR 0032 §8's "policy denial is data; a protocol violation is fatal" split
+- **Contract impact**: additional to the ADRs as written. ADR 0030 §6 and ADR
+  0032 binding decision 12 leave a runtime's own file tools unmediated and
+  bounded by containment alone, so a conforming agent need not meet this. The
+  ask is either that file tools go through the boundary or that the resource's
+  containment makes an outside read impossible, enforced by the host in both
+  cases. ADR 0032 §8's "policy denial is data; a protocol violation is fatal" split
   is already the behaviour Counterpoint needs on refusal.
 - **Response**: _pending_
 
@@ -143,11 +165,12 @@ agent at all. Items 4–13 are what a good consumer experience requires.
 
 - **What**: the invocation names the model explicitly, and an unavailable or
   unknown model **fails the dispatch** rather than falling back to a default.
-- **Why (Counterpoint)**: lineage diversity is the whole point. The spike
-  found Antigravity CLI serves `claude-sonnet-4-6` and
+- **Why (Counterpoint)**: a second backend exists to serve users without
+  Codex, and strict model selection is what keeps the reviewer's lineage
+  different from the author's when it does. The spike found Antigravity CLI serves `claude-sonnet-4-6` and
   `claude-opus-4-6-thinking` from the same binary as the Gemini models, so a
-  defaulted model selection risks Claude reviewing Claude, which defeats the
-  purpose silently. Gemini CLI gets this right: an unknown `--model` exits
+  defaulted model selection risks Claude reviewing Claude, which loses that
+  diversity silently. Gemini CLI gets this right: an unknown `--model` exits
   non-zero with an error "so a pinned pipeline fails loudly".
 - **Generality**: any consumer pinning a model for evaluation,
   reproducibility, cost control or compliance needs the same. ADR 0032 §3
@@ -179,10 +202,12 @@ agent at all. Items 4–13 are what a good consumer experience requires.
 
 ## 6. No auto-discovered instruction, rule or skill files
 
-- **What**: the agent must not read instruction files from the workspace —
-  `AGENTS.md`, `GEMINI.md`, `CLAUDE.md`, skill or rule directories — unless
-  the host declares them. All instruction content arrives through the
-  invocation.
+- **What**: the agent must not automatically load workspace files —
+  `AGENTS.md`, `GEMINI.md`, `CLAUDE.md`, skill or rule directories — *as
+  instructions* unless the host declares them. All instruction content arrives
+  through the invocation. This does not restrict inspection: the reviewer must
+  still be able to read those files at the reviewed commit as untrusted
+  content, because a branch may be changing them.
 - **Why (Counterpoint)**: Antigravity CLI loads `AGENTS.md` and `GEMINI.md`
   from the **working tree**, walking up to the repository root, as always-on
   rules. That bypasses Counterpoint's boundary in three ways at once: it reads
@@ -215,9 +240,10 @@ agent at all. Items 4–13 are what a good consumer experience requires.
   workspace can reach.
 - **Generality**: the same argument as item 3, and it is why ADR 0030 §8
   treats a read as a release of data.
-- **Contract impact**: follows from the capability set being
-  Orchestrator-owned (§8) if and only if network tools are mediated actions
-  rather than runtime-local tools.
+- **Contract impact**: additional to the ADRs as written. ADR 0032 §8's
+  capability set governs mediated actions only; ADR 0030 §6 leaves a runtime
+  reaching the network directly bounded only by the reachability and
+  credentials it was granted. The ask is that the host can grant none.
 - **Response**: _pending_
 
 ## 8. A terminal result that cannot report success with no output
@@ -238,9 +264,11 @@ agent at all. Items 4–13 are what a good consumer experience requires.
   violations because "a specification whose fatal cases are unenforced is
   decorative". An empty terminal output reported as success is the same class
   of defect: it looks healthy right up to the point the work is lost.
-- **Contract impact**: likely already satisfied by §5's axes and their
-  applicability rule. Counterpoint's ask is that the axes make it
-  *unrepresentable*, not merely discouraged.
+- **Contract impact**: additional to §5. Its applicability rule constrains
+  which combinations of status, disposition, cancellation reason and failure
+  class are valid; none of those axes requires text, so a `completed` result
+  with no verdict satisfies it. The ask is a separate rule that a completed
+  review carries nonempty final text.
 - **Response**: _pending_
 
 ## 9. Per-turn and cumulative usage, with absent counters reported as absent
@@ -285,9 +313,12 @@ agent at all. Items 4–13 are what a good consumer experience requires.
   only then record a result. Counterpoint needs the local-transport case of
   that to be exactly as strict, since §10 notes a broken stdio transport
   produces restarts rather than reconnections.
-- **Contract impact**: §6 and §10 appear to cover it; stated because the
-  guarantee matters more to a consumer holding a lock than to one holding a
-  row.
+- **Contract impact**: partly additional. §6 requires fencing before a
+  result is recorded, but fencing is not process exit: it accepts an
+  `isolated` receipt, and an unconfirmed drain leaves the execution
+  nonterminal. §10 describes the stdio transport and does not promise that
+  cancellation reaps the child. Bounded child exit is a separate requirement
+  of the standalone path; Counterpoint cannot infer it from a receipt.
 - **Response**: _pending_
 
 ## 11. Liveness events during a long model call
@@ -343,6 +374,47 @@ agent at all. Items 4–13 are what a good consumer experience requires.
   keep that placement.
 - **Contract impact**: §11 covers the negotiation; packaging is roadmap item
   16's.
+- **Response**: _pending_
+
+## 14. Read-only Git inspection of the named commits
+
+- **What**: the agent can run `git log`, `git diff` and `git show`, or
+  host-provided equivalents, against the commits named in the prompt, and can
+  read any file as of those commits. The access covers the repository's object
+  database even when it lies outside the reviewed directory, and grants
+  neither writes to the repository nor general access to the filesystem
+  around it.
+- **Why (Counterpoint)**: a review is of a commit, not of a directory.
+  `internal/review/prompt.go` gives the reviewer a merge base and a tip and
+  tells it to inspect the branch diff and history with Git rather than rely on
+  the working tree. A directory-scoped file reader could satisfy items 2 and 3
+  and still be unable to review anything. In a linked worktree, and in
+  Counterpoint's own disposable checkouts, objects are stored outside the
+  directory, so confinement to that directory alone breaks Git.
+- **Generality**: any agent that reviews, audits or explains a change needs
+  the change, and repositories with linked worktrees are ordinary.
+- **Contract impact**: unknown from outside. It could be a mediated action
+  family the host serves, or a second read-only path in the resource grant.
+- **Response**: _pending_
+
+## 15. An offline build and test mode
+
+- **What**: a second execution policy, chosen by the host per invocation, in
+  which the agent can run the project's build and tests in a disposable
+  checkout. Writes are limited to that checkout and the cache and temp
+  directories the host names; the network stays off for every process the
+  agent starts; everything else stays as in item 3.
+- **Why (Counterpoint)**: `build: true` is an existing review mode
+  (`docs/SPEC.md`, "Sandbox"), and test results are evidence an inspection
+  cannot give. This is not required for a first adoption. A backend without it
+  would serve read-only rounds only, and Counterpoint would refuse
+  `build: true` on that backend with a clear error rather than quietly run a
+  read-only review instead.
+- **Generality**: running untrusted project code offline inside a bounded
+  directory is what any review, CI or repair agent needs.
+- **Contract impact**: additional. A test run starts arbitrary processes, so
+  per-action mediation can govern only the decision to run it (ADR 0030 §6);
+  the write and network limits have to come from containment.
 - **Response**: _pending_
 
 ## Non-requests

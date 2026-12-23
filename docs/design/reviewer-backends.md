@@ -3,7 +3,7 @@
 Design record for
 [issue 42](https://github.com/SnapdragonPartners/counterpoint/issues/42).
 
-Status: Proposed (Claude, 2026-09-21)
+Status: Proposed (Claude, 2026-09-21; revised 2026-12-23 after review)
 
 ## Problem
 
@@ -17,7 +17,7 @@ The issue proposed Google Antigravity (`agy`) as the candidate, with Gemini
 CLI as the same-lineage fallback, and required a spike first because one
 unknown — whether `agy` can be configured per invocation — could force a
 redesign. This record is the result of that spike. Both candidates are
-closed, for unrelated reasons, and the issue's premise needs restating
+closed on the paths tested, for unrelated reasons, and the issue's premise needs restating
 before any backend work begins.
 
 ## Method
@@ -52,12 +52,15 @@ This held across all four review-shaped runs. The terminal envelope still
 reports `"status":"SUCCESS"` with `"response":""`, so the failure is
 invisible to a caller that trusts the status field.
 
-The consequence is structural rather than a missing feature. A review that
-denies the reviewer anything produces no review; a review that produces a
-review has denied nothing, which means `--dangerously-skip-permissions` with
-shell, network, delegation and whole-filesystem reads all live. There is no
-posture that is both read-only and productive. Counterpoint's read-only
-review is not expressible.
+The consequence is that no tested configuration was both restricted and
+reliable. A turn that happens to use only permitted tools meets no denial and
+could complete, so this does not prove that a productive read-only
+configuration is impossible. But the reviewer chooses its tools, the spike's
+agent reached for denied ones unprompted (below), and one such call discards
+the whole review after it has been paid for. The alternative that removes
+the denials, `--dangerously-skip-permissions`, leaves shell, network,
+delegation and whole-filesystem reads all live. Counterpoint cannot rest a
+read-only review on the reviewer never asking for something it may not have.
 
 ### Why the review text cannot be recovered
 
@@ -71,7 +74,7 @@ longer than 40 characters.
 
 ### Configuration cannot be scoped to Counterpoint
 
-The spike's first unknown. Every route is closed:
+The spike's first unknown. Every route tried is closed:
 
 | Route | Result |
 | --- | --- |
@@ -138,10 +141,15 @@ so a build-capable review would not even be running in the checkout.
 
 Recorded so the next author does not rediscover them:
 
-- **There is an effective-policy echo.** The issue lists its absence as an
-  accepted degradation. The `init` event reports `permission_mode`, `cwd`,
-  `model` and the full tool list, which is the material `checkSandbox`
-  (`internal/appserver/client.go`) verifies for Codex.
+- **There is startup metadata.** The issue lists the absence of any policy
+  echo as an accepted degradation. The `init` event reports
+  `permission_mode`, `cwd`, `model` and the full tool list. That is useful
+  for diagnosis and is not equivalent to what Counterpoint verifies for
+  Codex: `threadFromResponse` and `checkSandbox`
+  (`internal/appserver/client.go`) refuse a session unless the effective
+  working directory, approval policy, network access, sandbox type and, for
+  a build review, writable roots are what was requested. A mode label is not
+  proof of confinement.
 - **The bounded decline works.** Denied tools return a `TOOL_ERROR` telling
   the model not to work around the denial, the run continues, and the exit
   code is 0. Nothing hangs, so the durable invariant that every approval
@@ -178,7 +186,7 @@ audit log. On this repository it would silently feed the reviewer `CLAUDE.md`
 through the tracked `AGENTS.md` symlink. Any backend that auto-discovers
 instruction files needs this addressed rather than noted.
 
-## Gemini CLI: closed on authentication
+## Gemini CLI: closed on the tested authentication path
 
 Gemini CLI is the issue's named same-lineage fallback. It cannot sign in:
 
@@ -229,11 +237,12 @@ deterministic.
 ## What this does to issue 42
 
 The issue's opening case — "a client who has Claude and Gemini but not Codex
-cannot use it at all" — **no longer describes a reachable user**. Google has
-migrated individual accounts off Gemini CLI and onto Antigravity, and
-Antigravity cannot be driven within Counterpoint's threat model. Availability,
-the issue's first motivation, is therefore only deliverable through a backend
-outside the Gemini lineage.
+cannot use it at all" — **is not served by either CLI as tested**. Google has
+migrated individual Code Assist accounts off Gemini CLI and onto Antigravity,
+and no tested Antigravity configuration met Counterpoint's threat model. This
+closes two vendor CLIs on the paths tested, not the Gemini lineage: Gemini
+CLI with an AI Studio API key was not tested, and a direct API reviewer
+(below) could use a Gemini model.
 
 The issue's staged plan (neutral boundary, Antigravity backend, state
 `backend` field, selection, test double) is not invalidated in itself, but
@@ -251,8 +260,8 @@ one design lesson that should bind future candidates:
 
 **A reviewer's confinement must come from a boundary Counterpoint controls,
 not from the reviewer's own configuration.** Codex satisfies this through its
-sandbox plus the `checkSandbox` refusal on policy mismatch. Antigravity
-cannot satisfy it at all. A future candidate should be assessed on this first,
+sandbox plus the `checkSandbox` refusal on policy mismatch. No tested
+Antigravity configuration satisfied it. A future candidate should be assessed on this first,
 before its model quality, its cost, or its protocol ergonomics.
 
 Whether this rises to an amendment of ADR 0001 or stays here as a design
@@ -266,13 +275,24 @@ Maestro's own agent stack**, which Maestro's Phase 3 work is developing and
 whose extraction as a reusable package is roadmap item 16. Counterpoint
 becomes an external consumer rather than adopting another vendor's CLI.
 
-This is the direction the spike's central finding points at. Maestro's ADR
-0030 routes every agent-requested effect through one boundary that records
-intent and validates policy, and its ADR 0032 makes that boundary the single
-versioned wire contract every agent reaches its host through — so confinement
-is specified by the host rather than requested from the reviewer's own
-configuration. It is also the one option where Counterpoint can state its
-requirements before the thing is built.
+This is the direction the spike's central finding points at, but the
+existing Maestro decisions do not by themselves deliver it. ADR 0030 routes
+requests for *Maestro-managed* effects through one policy boundary, and ADR
+0032 defines the versioned wire contract those requests travel over. Both
+explicitly exclude a runtime's own built-in tools and its direct network
+access, which are bounded only by containment and by what was granted (ADR
+0030 §6, ADR 0032 binding decision 12). An agent could conform to both and
+still read files outside the checkout or reach the network. **Host-enforced
+containment of file access and network is therefore a condition of adoption,
+not something the ADRs already guarantee.** What the direction offers is a
+host-side boundary to build that on, and the chance to state the requirement
+to the team that owns it.
+
+Added 2026-12-23: a standalone agent library,
+[maestro-agents](https://github.com/SnapdragonPartners/maestro-agents), has
+been published since this record was written. It has not been assessed
+against the requirements; that assessment is the next step for this
+direction.
 
 What Counterpoint needs is recorded in
 [`docs/requirements-maestro-agent.md`](../requirements-maestro-agent.md), for
