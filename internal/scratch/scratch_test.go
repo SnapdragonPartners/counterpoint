@@ -43,24 +43,37 @@ func cleanGitEnv() []string {
 	return env
 }
 
-// The defect this filter prevents shows only when the suite runs under a Git
-// hook, so the filter is tested directly rather than through a commit.
-func TestCleanGitEnvDropsHookVariables(t *testing.T) {
-	for _, key := range []string{"GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE"} {
-		t.Setenv(key, "/elsewhere")
-	}
-	t.Setenv("COUNTERPOINT_TEST_KEPT", "yes")
-	kept := false
-	for _, kv := range cleanGitEnv() {
-		switch key, _, _ := strings.Cut(kv, "="); key {
-		case "GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE":
-			t.Errorf("cleanGitEnv kept %q", kv)
-		case "COUNTERPOINT_TEST_KEPT":
-			kept = true
-		}
-	}
-	if !kept {
-		t.Error("cleanGitEnv dropped an unrelated variable")
+// The defect cleanGitEnv prevents shows only when the suite runs under a Git
+// hook, so each hook variable is set here and the git helper itself must
+// still act on the test repository.
+func TestGitHelperIgnoresHookVariables(t *testing.T) {
+	other := t.TempDir()
+	git(t, other, "init", "-q")
+	index := filepath.Join(other, "sacrificial-index")
+	for key, value := range map[string]string{
+		"GIT_DIR":        filepath.Join(other, ".git"),
+		"GIT_WORK_TREE":  other,
+		"GIT_INDEX_FILE": index,
+	} {
+		t.Run(key, func(t *testing.T) {
+			dir := t.TempDir()
+			git(t, dir, "init", "-q")
+			locate := func() string {
+				return git(t, dir, "rev-parse", "--absolute-git-dir", "--show-toplevel", "--git-path", "index")
+			}
+			want := locate()
+			t.Setenv(key, value)
+			if got := locate(); got != want {
+				t.Errorf("with %s set, git resolved\n%s\nwant\n%s", key, got, want)
+			}
+			if err := os.WriteFile(filepath.Join(dir, "file.txt"), []byte("x"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			git(t, dir, "add", "file.txt")
+			if _, err := os.Stat(index); !errors.Is(err, os.ErrNotExist) {
+				t.Errorf("git add wrote the inherited index (stat: %v)", err)
+			}
+		})
 	}
 }
 
