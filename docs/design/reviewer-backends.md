@@ -40,15 +40,15 @@ observation it says so.
 
 ### The blocking finding
 
-**Any auto-denied tool call ends the turn with no output at all.** `agy`
-prints the mechanism itself on stderr:
+**In every review-shaped run, an auto-denied tool call ended the turn with no
+output at all.** `agy` printed the mechanism itself on stderr:
 
 ```
 jetski: no output produced — a tool required the "read_file" permission that
 headless mode cannot prompt for, so it was auto-denied.
 ```
 
-This held across all four review-shaped runs. The terminal envelope still
+That was four runs; other denial paths were not tested. The terminal envelope still
 reports `"status":"SUCCESS"` with `"response":""`, so the failure is
 invisible to a caller that trusts the status field.
 
@@ -56,8 +56,8 @@ The consequence is that no tested configuration was both restricted and
 reliable. A turn that happens to use only permitted tools meets no denial and
 could complete, so this does not prove that a productive read-only
 configuration is impossible. But the reviewer chooses its tools, the spike's
-agent reached for denied ones unprompted (below), and one such call discards
-the whole review after it has been paid for. The alternative that removes
+agent reached for denied ones unprompted (below), and in the observed runs
+that discarded the whole review after it had been paid for. The alternative that removes
 the denials, `--dangerously-skip-permissions`, leaves shell, network,
 delegation and whole-filesystem reads all live. Counterpoint cannot rest a
 read-only review on the reviewer never asking for something it may not have.
@@ -318,8 +318,9 @@ direction does not converge. None was spiked.
   complete self-contained review contract, and issue 19 established that the
   reviewer starts every round without memory, so conversation resume is an
   optimisation rather than a correctness requirement. A bounded read-only
-  tool loop — read, list, grep, confined to the checkout — against any
-  provider's API would make Counterpoint the sandbox rather than negotiating
+  tool loop — read, list and grep confined to the checkout, plus bounded
+  host-provided `git log`, `git diff` and `git show` on the named commits, as
+  item 14 of the requirements describes — against any provider's API would make Counterpoint the sandbox rather than negotiating
   with someone else's, give usage directly from the API response, and admit
   any lineage. The cost is owning an agent loop, which is a different kind of
   scope growth and needs weighing against the Maestro line.
