@@ -413,15 +413,20 @@ been published as a standalone agent library, so "not built" above describes
   the reviewed directory, or serves the Git operations itself. It grants
   neither writes to the repository nor access to the filesystem around it.
 - **Scope, decided**: granting the Git storage lets the reviewer read objects
-  and refs from other branches and worktrees of the same repository. That is
-  accepted, and filtering the storage down to the named history is not
-  required. ADR 0001 requires that the reviewer cannot modify the repository
-  or escape its writable roots; it does not treat other branches of the
-  repository under review as secret from the reviewer. With the network off
-  (item 7) the reviewer's only output is the review, which goes back to the
-  repository's own user. History beyond the branch is also ordinary review
-  evidence, such as when a line was introduced. A host that serves narrower
-  operations also satisfies this item.
+  and refs from other branches and worktrees of the same repository. Filtering
+  the storage down to the named history is not required. ADR 0001 requires
+  that the reviewer cannot modify the repository or escape its writable roots;
+  it does not treat other branches of the repository under review as secret
+  from the reviewer, and history beyond the branch is ordinary review
+  evidence, such as when a line was introduced.
+
+  The condition is disclosure. With a hosted model, whatever the reviewer
+  reads is sent to the model provider as tool results, whether or not it
+  appears in the review; turning off the agent's own network (item 7) does not
+  change that. The repository-wide grant is therefore appropriate only when
+  the user accepts the selected provider seeing the whole repository, other
+  branches included. Otherwise the host must serve a narrower Git view, which
+  also satisfies this item.
 - **Why (Counterpoint)**: a review is of a commit, not of a directory.
   `internal/review/prompt.go` gives the reviewer a merge base and a tip and
   tells it to inspect the branch diff and history with Git rather than rely on

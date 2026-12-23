@@ -322,8 +322,9 @@ direction does not converge. None was spiked.
   optimisation rather than a correctness requirement. A bounded read-only
   tool loop — read, list and grep confined to the checkout, plus bounded
   host-provided `git log`, `git diff` and `git show` on the named commits, as
-  item 14 of the requirements describes — against any provider's API would make Counterpoint the sandbox rather than negotiating
-  with someone else's, give usage directly from the API response, and admit
+  item 14 of the requirements describes — against any provider's API would
+  make Counterpoint the sandbox rather than negotiating with someone else's,
+  give usage directly from the API response, and admit
   any lineage. The cost is owning an agent loop, which is a different kind of
   scope growth and needs weighing against the Maestro line.
 - **Claude Code.** Delivers availability in full and is the easiest to drive.
