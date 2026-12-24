@@ -44,6 +44,8 @@ func (stubReviewer) Review(_ context.Context, _, instructions string) (*appserve
 	return &appserver.Review{TurnID: "t", Text: "APPROVED: " + first}, nil
 }
 
+func (stubReviewer) Models(context.Context) ([]appserver.Model, error) { return nil, nil }
+
 func (stubReviewer) Close() {}
 
 func gitRepo(t *testing.T) string {
@@ -172,6 +174,8 @@ func (b *blockingReviewer) Review(ctx context.Context, _, _ string) (*appserver.
 	<-ctx.Done()
 	return nil, fmt.Errorf("%w: %w", appserver.ErrTurnInterrupted, ctx.Err())
 }
+
+func (*blockingReviewer) Models(context.Context) ([]appserver.Model, error) { return nil, nil }
 
 func (b *blockingReviewer) Close() { close(b.closed) }
 

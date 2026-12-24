@@ -55,6 +55,30 @@ type fakeReviewer struct {
 	turns          int
 	noUsage        bool
 	forceUsage     *appserver.Usage
+
+	model        string // reported thread model; "fake" when empty
+	catalog      []appserver.Model
+	catalogErr   error
+	stallCatalog bool          // Models blocks until its context ends
+	catalogLeft  time.Duration // time to the deadline when Models was called
+}
+
+func (f *fakeReviewer) threadModel() string {
+	if f.model != "" {
+		return f.model
+	}
+	return "fake"
+}
+
+func (f *fakeReviewer) Models(ctx context.Context) ([]appserver.Model, error) {
+	if deadline, ok := ctx.Deadline(); ok {
+		f.catalogLeft = time.Until(deadline)
+	}
+	if f.stallCatalog {
+		<-ctx.Done()
+		return nil, ctx.Err()
+	}
+	return f.catalog, f.catalogErr
 }
 
 func (f *fakeReviewer) StartThread(ctx context.Context, cwd string, sb appserver.Sandbox) (appserver.Thread, error) {
@@ -70,7 +94,7 @@ func (f *fakeReviewer) StartThread(ctx context.Context, cwd string, sb appserver
 	if f.duringSetup != nil {
 		f.duringSetup(cwd)
 	}
-	return appserver.Thread{ID: fmt.Sprintf("thr_%d", len(f.started)), Model: "fake", ReasoningEffort: "xhigh"}, nil
+	return appserver.Thread{ID: fmt.Sprintf("thr_%d", len(f.started)), Model: f.threadModel(), ReasoningEffort: "xhigh"}, nil
 }
 
 func (f *fakeReviewer) ResumeThread(ctx context.Context, id, cwd string, sb appserver.Sandbox) (appserver.Thread, error) {
@@ -93,7 +117,7 @@ func (f *fakeReviewer) ResumeThread(ctx context.Context, id, cwd string, sb apps
 	if f.duringSetup != nil {
 		f.duringSetup(cwd)
 	}
-	th := appserver.Thread{ID: id, Model: "fake", ReasoningEffort: "xhigh"}
+	th := appserver.Thread{ID: id, Model: f.threadModel(), ReasoningEffort: "xhigh"}
 	if f.omitEffort {
 		th.ReasoningEffort = ""
 	}

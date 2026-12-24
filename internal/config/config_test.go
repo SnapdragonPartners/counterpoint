@@ -52,8 +52,8 @@ func TestLoadAccepts(t *testing.T) {
 		{"ceiling", `{"review_effort":"xhigh"}`, Config{ReviewEffort: "xhigh"}},
 		{
 			"every key",
-			`{"review_effort":"medium","state_file":"/s/state.json","checkout_dir":"/c"}`,
-			Config{ReviewEffort: "medium", StateFile: "/s/state.json", CheckoutDir: "/c"},
+			`{"review_effort":"medium","review_model":"gpt-6.2-sol","state_file":"/s/state.json","checkout_dir":"/c"}`,
+			Config{ReviewEffort: "medium", ReviewModel: "gpt-6.2-sol", StateFile: "/s/state.json", CheckoutDir: "/c"},
 		},
 		{
 			"paths only",
@@ -106,6 +106,11 @@ func TestLoadRejects(t *testing.T) {
 		{"unknown effort", `{"review_effort":"ultra"}`},
 		{"wrong case", `{"review_effort":"XHIGH"}`},
 		{"empty effort", `{"review_effort":""}`},
+		{"empty model", `{"review_model":""}`},
+		{"null model", `{"review_model":null}`},
+		{"model of the wrong type", `{"review_model":6.2}`},
+		{"model with a space", `{"review_model":"gpt-6.2-sol "}`},
+		{"model with a quote", `{"review_model":"gpt\""}`},
 		{"relative state file", `{"state_file":"state.json"}`},
 		{"relative checkout dir", `{"checkout_dir":"checkouts"}`},
 		{"empty state file", `{"state_file":""}`},

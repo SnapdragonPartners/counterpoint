@@ -1,0 +1,99 @@
+# Pinning the reviewer's model
+
+Design record for
+[issue 50](https://github.com/SnapdragonPartners/counterpoint/issues/50).
+
+Status: Proposed (Claude, 2026-12-23)
+
+## Problem
+
+Reviews used whatever model Codex chose. The Codex desktop app writes its
+model to the top-level `model` in `~/.codex/config.toml`, the file the CLI
+reads, so a change in the app reached reviews. It happened twice, on
+2026-11-30 and 2026-12-23, and both times reviews failed until the file was
+edited by hand. The second time the error was "model is not supported when
+using Codex with a ChatGPT account".
+
+Investigating the second time showed two things the issue did not know:
+
+- **The app changes models by itself.** Its state recorded an upgrade from
+  `gpt-6.2-astra` to `gpt-6.3-astra` marked `automatic`. That this upgrade is
+  what wrote the shared file is inferred; the write itself was not in the
+  logs that remained.
+- **The error was misleading.** The account could use the model through the
+  app. `model/list` from `codex-cli 0.162.1` stopped at `gpt-6.1-sol`, while
+  0.180.0 on the same account listed `gpt-6.2-sol` and both newer Astra
+  models. The CLI was too old for the model.
+
+## Why not `-c model=`
+
+The issue proposed a `-c model="<value>"` override and asked whether it
+applies on resume. It does not. Observed on `codex-cli 0.180.0`, resuming a
+thread last used on `gpt-6.2-sol`, with no turn run:
+
+| Request | Model reported |
+| --- | --- |
+| no override | `gpt-6.2-sol` |
+| `-c model="gpt-6.1-sol"` | `gpt-6.2-sol` |
+| `model: "gpt-6.1-sol"` in `thread/resume` | `gpt-6.1-sol` |
+
+Every round after the first is a resume, so the override would have pinned
+round one of new branches only. The request parameter works in both calls.
+On its own it also reset the thread's effort to the shared file's value; with
+Counterpoint's existing `-c model_reasoning_effort` the configured effort
+held.
+
+Codex also has a `review_model` setting, which it uses for a review in
+preference to the thread's model (`codex-rs/core/src/tasks/review.rs` at
+`rust-v0.180.0`). The pin overrides it on the command
+line so that a value in the user's file cannot select another model for the
+review itself.
+
+## Decisions
+
+- **Opt-in.** Unset keeps today's behavior. Counterpoint has no basis for
+  choosing a model for every user, and any built-in name would go stale.
+- **Fail closed on a mismatch, before the turn.** The thread call reports the
+  effective model. A model can cost several times another, so running on the
+  wrong one is worse than not running. The error is not reported as an
+  unavailable thread, whose advice is to archive it.
+- **Check shape at startup, not existence.** The catalog needs a child
+  process, and a model absent from one CLI's catalog can be valid after an
+  update.
+- **Warn, never switch.** A newer version in the same family is worth
+  knowing. Changing to it is the user's decision about cost and behavior.
+- **Compare version numbers within a family.** The catalog has an `upgrade`
+  field, but it was null for `gpt-6.1-sol` while `gpt-6.2-sol` was listed;
+  the two entries that had one were models about to be retired. The catalog's
+  default is no guide either: it was an Astra model. Parsing the name is a
+  convention rather than a contract, so a name that does not match gives no
+  warning instead of a guess.
+- **Explain a failure on an unlisted model.** This would have named the cause
+  of the second incident. It is attached only when the catalog was read, is not
+  empty, and does not list the model, hidden entries included.
+
+## Limits
+
+- An outdated CLI is offered an outdated catalog and gives no newer-model
+  warning. Codex CLI versions are not checked.
+- `model/rerouted` is not handled. Codex can move a turn to another model and
+  says so with that notification; the schema's only reason is high-risk cyber
+  activity.
+
+## Rejected alternatives
+
+- **A separate `CODEX_HOME`.** It would isolate the setting and also split
+  authentication and the thread store from the app, which breaks the
+  archived-thread handoff (issue 8).
+- **Always using the newest model of a family.** It would change cost and
+  review behavior without anyone deciding to.
+
+## Tests
+
+`internal/appserver` checks that the parameter is sent on start and resume,
+that a thread on another model is refused, and catalog paging and its bound.
+`internal/review` covers version comparison, malformed names, the warning,
+an unreadable or stalled catalog, the failure hint and when it must be
+absent, and the pin reaching a fake app-server through the default reviewer
+over two rounds. `internal/config` covers the accepted and rejected values,
+and `cmd/counterpoint` that the configured value reaches the service.

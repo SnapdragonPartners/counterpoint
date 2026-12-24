@@ -50,6 +50,9 @@ var ErrInvalid = errors.New("invalid configuration")
 type Config struct {
 	// ReviewEffort is the reasoning effort for the review turn.
 	ReviewEffort string
+	// ReviewModel pins the reviewer's model, or "" to leave the choice to
+	// Codex.
+	ReviewModel string
 	// StateFile and CheckoutDir are absolute paths, or "" when the file
 	// did not set them.
 	StateFile   string
@@ -65,7 +68,7 @@ type Config struct {
 // in stay distinct: absent, null, the wrong type, and a usable value. A
 // struct decode collapses the first three into the zero value, which would
 // let an explicit null silently mean "use the default".
-var knownKeys = [...]string{"review_effort", "state_file", "checkout_dir"} //nolint:gochecknoglobals // constant table
+var knownKeys = [...]string{"review_effort", "review_model", "state_file", "checkout_dir"} //nolint:gochecknoglobals // constant table
 
 // Load reads the configuration file and returns the resolved configuration.
 // A missing file is not an error: it yields the built-in defaults. Any file
@@ -108,6 +111,17 @@ func Load() (Config, error) {
 				ErrInvalid, path, effort, strings.Join(review.AcceptedEfforts(), ", "))
 		}
 		cfg.ReviewEffort = effort
+	}
+	model, ok, err := text(path, "review_model", fields)
+	if err != nil {
+		return Config{}, err
+	}
+	if ok {
+		if !review.ModelAccepted(model) {
+			return Config{}, fmt.Errorf("%w: %s: review_model %q is not a model name; "+
+				"use a name such as gpt-6.2-sol, or remove the key to use Codex's choice", ErrInvalid, path, model)
+		}
+		cfg.ReviewModel = model
 	}
 	if cfg.StateFile, err = absolute(path, "state_file", fields); err != nil {
 		return Config{}, err

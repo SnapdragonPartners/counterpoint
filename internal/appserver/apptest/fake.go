@@ -65,6 +65,7 @@ type threadStartParams struct {
 	Cwd            string `json:"cwd"`
 	Sandbox        string `json:"sandbox"`
 	ApprovalPolicy string `json:"approvalPolicy"`
+	Model          string `json:"model"`
 }
 
 type threadResumeParams struct {
@@ -72,6 +73,7 @@ type threadResumeParams struct {
 	Cwd            string `json:"cwd"`
 	Sandbox        string `json:"sandbox"`
 	ApprovalPolicy string `json:"approvalPolicy"`
+	Model          string `json:"model"`
 }
 
 type threadIDParams struct {
@@ -100,6 +102,7 @@ type workspaceConfig struct {
 	excludeSlashTmp     bool
 	excludeTmpdirEnvVar bool
 	env                 map[string]string
+	reviewModel         string
 }
 
 type fakeServer struct {
@@ -187,6 +190,8 @@ func parseConfigArgs(args []string) workspaceConfig {
 			cfg.excludeSlashTmp = value == "true"
 		case key == "sandbox_workspace_write.exclude_tmpdir_env_var":
 			cfg.excludeTmpdirEnvVar = value == "true"
+		case key == "review_model":
+			cfg.reviewModel = tomlUnquote(value)
 		case strings.HasPrefix(key, "shell_environment_policy.set."):
 			cfg.env[strings.TrimPrefix(key, "shell_environment_policy.set.")] = tomlUnquote(value)
 		}
@@ -311,6 +316,8 @@ func (f *fakeServer) handle(env *envelope) {
 		f.handleThreadResume(env)
 	case "thread/unarchive":
 		f.handleThreadUnarchive(env)
+	case "model/list":
+		f.handleModelList(env)
 	case "thread/name/set":
 		f.handleThreadNameSet(env)
 	case "review/start":
@@ -375,7 +382,45 @@ func (f *fakeServer) requireInit(id json.RawMessage) bool {
 	return ok
 }
 
-func (f *fakeServer) threadResult(id, cwd, sandbox string) map[string]any {
+// handleModelList serves the catalog in two pages, so a client that ignores
+// the cursor misses the second.
+func (f *fakeServer) handleModelList(env *envelope) {
+	if !f.requireInit(env.ID) {
+		return
+	}
+	var p struct {
+		Cursor        string `json:"cursor"`
+		IncludeHidden bool   `json:"includeHidden"`
+	}
+	_ = json.Unmarshal(env.Params, &p)
+	entry := func(name string, hidden bool) map[string]any {
+		return map[string]any{"id": name, "model": name, "hidden": hidden}
+	}
+	switch {
+	case f.scenario == "models-error":
+		f.fail(env.ID, -32603, "catalog unavailable")
+	case f.scenario == "models-endless":
+		f.respond(env.ID, map[string]any{"data": []any{}, "nextCursor": "again"})
+	case p.Cursor == "":
+		first := []any{entry("fake-model", false)}
+		if p.IncludeHidden {
+			first = append(first, entry("fake-hidden", true))
+		}
+		f.respond(env.ID, map[string]any{"data": first, "nextCursor": "page-2"})
+	default:
+		f.respond(env.ID, map[string]any{"data": []any{entry("fake-last", false)}, "nextCursor": nil})
+	}
+}
+
+// threadResult reports the requested model. Without one it reports the
+// thread's own, whatever -c model says, as codex-cli 0.180.0 does on
+// resume; the ignore-model scenario does so even when one was requested.
+func (f *fakeServer) threadResult(id, cwd, sandbox, model string) map[string]any {
+	f.recordEvent("model:" + model)
+	f.recordEvent("review_model:" + f.config.reviewModel)
+	if model == "" || f.scenario == "ignore-model" {
+		model = "fake-model"
+	}
 	policy := map[string]any{"type": "readOnly", "networkAccess": false}
 	if sandbox == "workspace-write" {
 		roots := append([]string{}, f.config.writableRoots...)
@@ -396,7 +441,7 @@ func (f *fakeServer) threadResult(id, cwd, sandbox string) map[string]any {
 	f.mu.Unlock()
 	return map[string]any{
 		"thread":          map[string]any{"id": id, "cwd": cwd},
-		"model":           "fake-model",
+		"model":           model,
 		"reasoningEffort": "xhigh",
 		"cwd":             cwd,
 		"modelProvider":   "fake",
@@ -431,7 +476,7 @@ func (f *fakeServer) handleThreadStart(env *envelope) {
 	f.mu.Unlock()
 
 	// reorder: answer the second request first, then the held first one.
-	result := f.threadResult(id, p.Cwd, p.Sandbox)
+	result := f.threadResult(id, p.Cwd, p.Sandbox, p.Model)
 	switch f.scenario {
 	case "wrong-policy":
 		result["sandbox"] = map[string]any{"type": "workspaceWrite", "networkAccess": true}
@@ -465,7 +510,7 @@ func (f *fakeServer) handleThreadStart(env *envelope) {
 		f.threads[heldID] = true
 		f.saveThreads()
 		f.mu.Unlock()
-		f.respond(held.ID, f.threadResult(heldID, p.Cwd, p.Sandbox))
+		f.respond(held.ID, f.threadResult(heldID, p.Cwd, p.Sandbox, p.Model))
 	}
 }
 
@@ -500,7 +545,7 @@ func (f *fakeServer) handleThreadResume(env *envelope) {
 	if f.scenario == "resume-other-id" {
 		returned = "thr_impostor"
 	}
-	f.respond(env.ID, f.threadResult(returned, p.Cwd, p.Sandbox))
+	f.respond(env.ID, f.threadResult(returned, p.Cwd, p.Sandbox, p.Model))
 }
 
 // validSandbox accepts the two modes the client may request, as literal

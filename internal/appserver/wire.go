@@ -55,6 +55,7 @@ const (
 	methodThreadNameSet   = "thread/name/set"
 	methodReviewStart     = "review/start"
 	methodTurnInterrupt   = "turn/interrupt"
+	methodModelList       = "model/list"
 
 	notifyTurnStarted       = "turn/started"
 	notifyTurnCompleted     = "turn/completed"
@@ -103,10 +104,13 @@ type clientInfo struct {
 	Version string `json:"version"`
 }
 
+// Model is omitted when no model is pinned: thread/start then uses Codex's
+// configured default and thread/resume the model stored with the thread.
 type threadStartParams struct {
 	Cwd            string `json:"cwd"`
 	Sandbox        string `json:"sandbox"`
 	ApprovalPolicy string `json:"approvalPolicy"`
+	Model          string `json:"model,omitempty"`
 }
 
 type threadResumeParams struct {
@@ -114,6 +118,20 @@ type threadResumeParams struct {
 	Cwd            string `json:"cwd"`
 	Sandbox        string `json:"sandbox"`
 	ApprovalPolicy string `json:"approvalPolicy"`
+	Model          string `json:"model,omitempty"`
+}
+
+type modelListParams struct {
+	Cursor        string `json:"cursor,omitempty"`
+	IncludeHidden bool   `json:"includeHidden"`
+}
+
+type modelListResponse struct {
+	Data []struct {
+		Model  string `json:"model"`
+		Hidden bool   `json:"hidden"`
+	} `json:"data"`
+	NextCursor string `json:"nextCursor"`
 }
 
 type threadUnarchiveParams struct {

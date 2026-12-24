@@ -25,6 +25,10 @@ const (
 	// maxCollectedText bounds the review text accumulated from deltas and
 	// messages for one turn.
 	maxCollectedText = MaxMessageSize
+
+	// maxModelPages bounds how many model/list pages Models follows, so a
+	// server that always returns another cursor cannot hold it.
+	maxModelPages = 20
 )
 
 // DefaultArgs are the arguments that start the app-server on stdio.
@@ -40,6 +44,7 @@ var (
 	ErrReviewTooLarge  = errors.New("review text exceeds the size limit")
 	ErrIncompatible    = errors.New("app-server response is incompatible with the expected protocol")
 	ErrPolicyMismatch  = errors.New("app-server did not apply the read-only, no-approval policy")
+	ErrModelMismatch   = errors.New("app-server did not apply the configured review model")
 )
 
 // Options configures Start.
@@ -49,6 +54,12 @@ type Options struct {
 	// Args are the full arguments; DefaultArgs when nil. Configuration
 	// overrides such as -c model_reasoning_effort=... belong here.
 	Args []string
+	// Model pins the model of every thread this client starts or resumes;
+	// a thread that comes back on another model is refused. Empty leaves
+	// the choice to Codex. It is a request parameter rather than a -c
+	// override because thread/resume keeps the model stored with the
+	// thread and ignores a -c model override (codex-cli 0.180.0).
+	Model string
 	// Version is reported in the initialize handshake.
 	Version string
 	// Stderr receives the child's diagnostics; discarded when nil. It is
@@ -60,8 +71,9 @@ type Options struct {
 
 // Client is a live app-server session.
 type Client struct {
-	c   *conn
-	log *slog.Logger
+	c     *conn
+	log   *slog.Logger
+	model string // pinned model, or ""
 
 	closeOnce sync.Once
 }
@@ -192,7 +204,7 @@ func Start(ctx context.Context, opts Options) (*Client, error) {
 	if err != nil {
 		return nil, err
 	}
-	cl := &Client{c: c, log: log}
+	cl := &Client{c: c, log: log, model: opts.Model}
 
 	params := initializeParams{ClientInfo: clientInfo{Name: clientName, Version: opts.Version}}
 	var resp initializeResponse
@@ -216,11 +228,11 @@ func Start(ctx context.Context, opts Options) (*Client, error) {
 // the never approval policy.
 func (cl *Client) StartThread(ctx context.Context, cwd string, sb Sandbox) (Thread, error) {
 	var resp threadResponse
-	params := threadStartParams{Cwd: cwd, Sandbox: sb.mode(), ApprovalPolicy: approvalNever}
+	params := threadStartParams{Cwd: cwd, Sandbox: sb.mode(), ApprovalPolicy: approvalNever, Model: cl.model}
 	if err := cl.c.call(ctx, methodThreadStart, params, &resp); err != nil {
 		return Thread{}, err
 	}
-	return threadFromResponse(resp, cwd, sb)
+	return cl.checkedThread(resp, cwd, sb)
 }
 
 // ResumeThread resumes threadID at cwd with the given sandbox and the never
@@ -228,14 +240,57 @@ func (cl *Client) StartThread(ctx context.Context, cwd string, sb Sandbox) (Thre
 // caller fails closed rather than starting a replacement.
 func (cl *Client) ResumeThread(ctx context.Context, threadID, cwd string, sb Sandbox) (Thread, error) {
 	var resp threadResponse
-	params := threadResumeParams{ThreadID: threadID, Cwd: cwd, Sandbox: sb.mode(), ApprovalPolicy: approvalNever}
+	params := threadResumeParams{ThreadID: threadID, Cwd: cwd, Sandbox: sb.mode(), ApprovalPolicy: approvalNever, Model: cl.model}
 	if err := cl.c.call(ctx, methodThreadResume, params, &resp); err != nil {
 		return Thread{}, err
 	}
 	if resp.Thread.ID != threadID {
 		return Thread{}, fmt.Errorf("%w: resume returned thread %q, requested %q", ErrPolicyMismatch, resp.Thread.ID, threadID)
 	}
-	return threadFromResponse(resp, cwd, sb)
+	return cl.checkedThread(resp, cwd, sb)
+}
+
+// checkedThread validates the effective policy and, when a model is pinned,
+// that the thread is on it. Refusing here costs nothing; a review on the
+// wrong model would already have been paid for.
+func (cl *Client) checkedThread(resp threadResponse, cwd string, sb Sandbox) (Thread, error) {
+	t, err := threadFromResponse(resp, cwd, sb)
+	if err != nil {
+		return Thread{}, err
+	}
+	if cl.model != "" && t.Model != cl.model {
+		return Thread{}, fmt.Errorf("%w: thread is on %q, configured %q", ErrModelMismatch, t.Model, cl.model)
+	}
+	return t, nil
+}
+
+// Model is one entry of the app-server's model catalog.
+type Model struct {
+	Name string
+	// Hidden models are usable but not offered in Codex's picker.
+	Hidden bool
+}
+
+// Models returns the model catalog, hidden entries included. The catalog is
+// what this version of the CLI is offered for the signed-in account: an
+// older CLI is not told about newer models.
+func (cl *Client) Models(ctx context.Context) ([]Model, error) {
+	var models []Model
+	params := modelListParams{IncludeHidden: true}
+	for page := 0; page < maxModelPages; page++ {
+		var resp modelListResponse
+		if err := cl.c.call(ctx, methodModelList, params, &resp); err != nil {
+			return nil, err
+		}
+		for _, m := range resp.Data {
+			models = append(models, Model{Name: m.Model, Hidden: m.Hidden})
+		}
+		if resp.NextCursor == "" {
+			return models, nil
+		}
+		params.Cursor = resp.NextCursor
+	}
+	return nil, fmt.Errorf("%w: model/list did not end within %d pages", ErrIncompatible, maxModelPages)
 }
 
 // UnarchiveThread restores an archived thread so it can be resumed. The
