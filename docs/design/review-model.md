@@ -70,7 +70,8 @@ review itself.
   warning instead of a guess.
 - **Describe the model the review uses.** Without a pin Codex's own
   `review_model` can differ from the thread's model, so it is read with
-  `config/read` first. If that fails, nothing is claimed. Only that one
+  `config/read`, after the catalog and only if there is one. If that fails,
+  or the thread reports no provider or no model, nothing is claimed. Only that one
   setting is decoded from the user's Codex configuration.
 - **Require `codex-cli` 0.169.0** (DR, 2026-12-23). `model/list` gained
   `modelProvider` in that release (openai/codex `daa69c411`; absent at

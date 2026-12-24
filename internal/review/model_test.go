@@ -117,6 +117,32 @@ func TestUnpinnedDiagnosticsUseCodexReviewModel(t *testing.T) {
 			t.Errorf("result = %+v, err = %v, want a review without warnings", res, err)
 		}
 	})
+	// The configuration read can only cost time, or the connection, when
+	// there is no catalog to compare with.
+	t.Run("no catalog, no configuration read", func(t *testing.T) {
+		h, _, err := run(t, func(h *harness) { h.reviewer.catalogErr = errors.New("unknown version") })
+		if err != nil || h.reviewer.configCwd != "" {
+			t.Errorf("err = %v, configuration read at %q, want neither", err, h.reviewer.configCwd)
+		}
+	})
+	t.Run("unreported provider means silent", func(t *testing.T) {
+		_, res, err := run(t, func(h *harness) {
+			h.reviewer.model = "gpt-6.1-sol"
+			h.reviewer.editThread = func(th *appserver.Thread) { th.Provider = "" }
+		})
+		if err != nil || len(res.Warnings) != 0 {
+			t.Errorf("result = %+v, err = %v, want a review without warnings", res, err)
+		}
+	})
+	t.Run("unreported model means silent", func(t *testing.T) {
+		_, _, err := run(t, func(h *harness) {
+			h.reviewer.editThread = func(th *appserver.Thread) { th.Model = "" }
+			h.reviewer.reviewErr = appserver.ErrTurnFailed
+		})
+		if err == nil || strings.Contains(err.Error(), "codex update") {
+			t.Errorf("error = %v, want a failure without the outdated CLI hint", err)
+		}
+	})
 	t.Run("a pin decides without asking", func(t *testing.T) {
 		_, res, err := run(t, func(h *harness) {
 			h.svc.model, h.reviewer.model = "gpt-6.1-sol", "gpt-6.1-sol"

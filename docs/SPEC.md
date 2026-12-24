@@ -483,7 +483,8 @@ After the thread call Counterpoint reads the app-server's catalog with
 budget. The catalog is the one for the thread's model provider, and the model
 compared is the one the review will use: the pin, or without one Codex's own
 `review_model` as `config/read` reports it for the working directory, or
-failing that the thread's. The check is advisory, and a failure is logged and
+failing that the thread's. Without a usable catalog the configuration is not
+read, and when the provider or the model is not known nothing is said. The check is advisory, and a failure is logged and
 ignored, with two exceptions: a caller that cancels during it gets no turn,
 and a response over the 16 MiB message bound ends the connection like any
 other, so the review fails before its turn:

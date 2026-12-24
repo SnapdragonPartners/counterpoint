@@ -79,6 +79,17 @@ func (s *Service) checkModel(ctx context.Context, reviewer Reviewer, thread apps
 	ctx, cancel := context.WithTimeout(ctx, s.modelTimeout)
 	defer cancel()
 	model := thread.Model
+	if thread.Provider == "" {
+		s.log.Warn("model catalog not checked: the thread reports no model provider", "request", RequestIDFrom(ctx), "model", model)
+		return false
+	}
+	// The catalog comes first: without one, which includes every CLI of
+	// unknown version, nothing else needs to be asked.
+	catalog, err := reviewer.Models(ctx, thread.Provider)
+	if err != nil {
+		s.log.Warn("model catalog not checked", "request", RequestIDFrom(ctx), "model", model, "error", err)
+		return false
+	}
 	// A pin sets Codex's review_model as well as the thread's model, so
 	// only an unpinned review can be on a model the thread does not report.
 	if s.model == "" {
@@ -91,9 +102,8 @@ func (s *Service) checkModel(ctx context.Context, reviewer Reviewer, thread apps
 			model = configured
 		}
 	}
-	catalog, err := reviewer.Models(ctx, thread.Provider)
-	if err != nil {
-		s.log.Warn("model catalog not checked", "request", RequestIDFrom(ctx), "model", model, "error", err)
+	if model == "" {
+		s.log.Warn("review model not established: the thread reports none", "request", RequestIDFrom(ctx))
 		return false
 	}
 	if newer := newerModel(model, catalog); newer != "" {
