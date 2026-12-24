@@ -441,8 +441,11 @@ the working directory equal to the checkout. Counterpoint sets no
 language-specific variables; the prompt recommends `GOCACHE` under the cache
 directory and `GOPROXY=off` as the Go example. There is no Docker or other
 service access and no switch to add one: the reviewer acts on untrusted
-input, and the sandbox is what keeps a review inside its checkout
-(ADR 0001).
+input, and the sandbox is what keeps its writes inside the checkout, cache
+and temp directories and keeps its commands off the network (ADR 0001). In
+neither mode does Counterpoint request or verify a limit on what the reviewer
+reads: files elsewhere on the machine that the user can read may be readable,
+and whatever the reviewer reads goes to its model provider.
 
 As defense in depth, every server-originated request still receives an
 explicit bounded response: command and file-change approvals are

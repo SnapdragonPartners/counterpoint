@@ -84,7 +84,7 @@ Counterpoint writes around it:
 | 5, the prompt comes from the host | The agent must accept literal instructions; the adapter supplies them. |
 | 6, no auto-loaded instructions | The agent, or an adapter that can turn the loading off and verify that it is off. |
 | 8, a usable verdict | The adapter can enforce it by failing a round with no text, as Counterpoint does today (`ErrNoReviewText`), provided the agent returns its final text. |
-| 10, a deadline and bounded shutdown | The adapter can enforce it by killing the child process, with no particular cancellation wire format, provided the agent leaves nothing running behind it. |
+| 10, a deadline and bounded shutdown | The adapter, in two parts. It can bound the child's exit by killing the process, with no particular cancellation wire format, provided the agent leaves nothing running behind it. That does not settle an action the adapter already admitted and runs outside the child, such as a Git operation it serves: for those it must stop admitting, let admitted work finish or end it, and fence the resource before it records the result. |
 
 Item 15 is needed for parity with the Codex backend but not for a first,
 read-only adoption. The rest are what a good consumer experience requires.
@@ -163,6 +163,13 @@ been published as a standalone agent library, so "not built" above describes
   runs inside containment that makes everything ungranted unreachable. Either
   is acceptable; relying on the agent's own good behaviour is not. Granting a
   broader directory because Git needs it does not satisfy this item.
+  The grant of the reviewed directory is subject to the disclosure condition
+  in item 14. A worktree that Git reports as clean can still hold ignored
+  files, such as an `.env`, and with a hosted model anything the reviewer
+  reads goes to the provider. Unless the user accepts the provider seeing
+  every file in that directory, the host must grant a view that contains only
+  committed files: reads served from the named commits, or a checkout without
+  the user's untracked and ignored files.
 - **Why (Counterpoint)**: this is the requirement the spike was about. Under
   Antigravity, a hook that allowed `view_file` by tool name allowed the agent
   to attempt reading `/Users/dratner/.zsh_history` while reviewing a two-file
@@ -433,7 +440,8 @@ been published as a standalone agent library, so "not built" above describes
   from the reviewer, and history beyond the branch is ordinary review
   evidence, such as when a line was introduced.
 
-  The condition is disclosure. With a hosted model, whatever the reviewer
+  The condition is disclosure, and it applies to the reviewed directory
+  (item 3) as well as to the Git storage. With a hosted model, whatever the reviewer
   reads is sent to the model provider as tool results, whether or not it
   appears in the review; turning off the agent's own network (item 7) does not
   change that. The repository-wide grant is therefore appropriate only when
