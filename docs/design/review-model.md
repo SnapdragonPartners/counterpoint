@@ -72,6 +72,15 @@ review itself.
   `review_model` can differ from the thread's model, so it is read with
   `config/read` first. If that fails, nothing is claimed. Only that one
   setting is decoded from the user's Codex configuration.
+- **Require `codex-cli` 0.169.0** (DR, 2026-12-23). `model/list` gained
+  `modelProvider` in that release (openai/codex `daa69c411`; absent at
+  `rust-v0.168.0`). Older versions ignore the parameter and answer with the
+  default provider's catalog, and nothing in the response shows it: 0.162.1
+  returned its ten default entries for a provider that does not exist. With
+  a non-default provider either diagnostic could then be wrong. Refusing at
+  the handshake costs no turn. An unrecognized version is let through with a
+  log line, so that a change in the user agent's format, which the protocol
+  does not specify, cannot stop every review.
 - **Explain a failure on an unlisted model.** This would have named the cause
   of the second incident. It is attached only when the catalog was read, is not
   empty, and does not list the model, hidden entries included.
@@ -79,17 +88,10 @@ review itself.
 ## Limits
 
 - An outdated CLI is offered an outdated catalog and gives no newer-model
-  warning. Codex CLI versions are not checked.
+  warning. The minimum version bounds this but does not remove it.
 - `model/rerouted` is not handled. Codex can move a turn to another model and
   says so with that notification; the schema's only reason is high-risk cyber
   activity.
-
-- The catalog is requested for the thread's model provider, but
-  `codex-cli 0.162.1` ignored that parameter and answered with its default
-  catalog. On such a CLI, with a non-default provider, either diagnostic can
-  be wrong. Both are advisory. Suppressing them would need a way to tell that
-  the parameter was ignored, and the response does not say which provider it
-  describes.
 - **A `config/read` or `model/list` response over the 16 MiB message bound
   ends the connection, and the review fails before its turn.** Round 2 of the
   review asked for these lookups to be isolated from the review's connection.

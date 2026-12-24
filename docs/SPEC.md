@@ -392,7 +392,8 @@ Using the v2 method names:
 
 - `initialize`, carrying the client name `counterpoint` and its version,
   then the `initialized` notification before any thread call. A response
-  missing the handshake's required fields is reported as incompatible.
+  missing the handshake's required fields is reported as incompatible, and
+  a CLI older than the minimum version below is refused.
 - `thread/start` for a new workflow, `thread/resume` for a known one, both
   with the `never` approval policy, the sandbox mode for the round, and the
   working directory: the caller's worktree for a read-only round or the
@@ -479,8 +480,7 @@ announces that with `model/rerouted`, which Counterpoint does not act on.
 
 After the thread call Counterpoint reads the app-server's catalog with
 `model/list`, which runs no model, for at most ten seconds inside the setup
-budget. The catalog is requested for the thread's model provider, which older
-CLIs ignore, and the model
+budget. The catalog is the one for the thread's model provider, and the model
 compared is the one the review will use: the pin, or without one Codex's own
 `review_model` as `config/read` reports it for the working directory, or
 failing that the thread's. The check is advisory, and a failure is logged and
@@ -528,7 +528,13 @@ messages, so a child that stops reading fails callers through their
 contexts instead of blocking them on the pipe.
 
 Counterpoint is developed against a recorded Codex CLI version, currently
-`codex-cli 0.180.0`, and does not enforce an exact version; `make schema`
+`codex-cli 0.180.0`. It requires at least 0.169.0, the first release whose
+`model/list` honors the provider it is asked for, and refuses an older one at
+the handshake, before any turn, with an error that says to run `codex
+update`. The version is read from the `userAgent` in the `initialize`
+response. When that does not carry a release version, as in a build from
+source, the minimum is not checked and the log says so. There is no upper
+bound; `make schema`
 regenerates the app-server schema from the installed CLI so protocol claims
 can be checked. An incompatible response to `initialize` or a required
 method fails the call clearly.

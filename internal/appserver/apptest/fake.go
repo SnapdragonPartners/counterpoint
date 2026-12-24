@@ -20,6 +20,8 @@ import (
 const (
 	// ScenarioEnv selects the fake's behavior.
 	ScenarioEnv = "COUNTERPOINT_FAKE_APPSERVER"
+	// UserAgentEnv replaces the user agent reported at initialize.
+	UserAgentEnv = "COUNTERPOINT_FAKE_USER_AGENT"
 	// StateEnv names a file where issued thread ids persist across runs;
 	// received interrupts are appended to StateEnv + ".events", and the
 	// instructions of the latest review/start are written to
@@ -305,7 +307,11 @@ func (f *fakeServer) handle(env *envelope) {
 			f.respond(env.ID, map[string]any{"userAgent": "fake"})
 			return
 		}
-		f.respond(env.ID, map[string]any{"userAgent": "fake", "codexHome": "/tmp/fake-codex", "platformFamily": "unix", "platformOs": "fake"})
+		userAgent := os.Getenv(UserAgentEnv)
+		if userAgent == "" {
+			userAgent = "counterpoint/0.180.0 (fake)"
+		}
+		f.respond(env.ID, map[string]any{"userAgent": userAgent, "codexHome": "/tmp/fake-codex", "platformFamily": "unix", "platformOs": "fake"})
 	case "initialized":
 		f.mu.Lock()
 		f.initialized = true

@@ -76,9 +76,9 @@ engine; the specification lists what is out of scope.
 
 - Go, for building Counterpoint.
 - A locally installed and authenticated Codex CLI that provides
-  `codex app-server`. Counterpoint is developed against `codex-cli 0.180.0`
-  and fails clearly on an incompatible protocol rather than enforcing an exact
-  version.
+  `codex app-server`. Version 0.169.0 or later is required, and an
+  older one is refused with a message saying so; `codex update` updates it.
+  Counterpoint is developed against `codex-cli 0.180.0`.
 - An MCP client such as Claude Code.
 
 ## Timeouts

@@ -218,6 +218,12 @@ func Start(ctx context.Context, opts Options) (*Client, error) {
 		cl.Close()
 		return nil, fmt.Errorf("app-server handshake: %w: initialize response lacks required fields", ErrIncompatible)
 	}
+	if v, ok := parseCLIVersion(resp.UserAgent); !ok {
+		log.Warn("Codex CLI version not recognized; minimum not checked", "userAgent", resp.UserAgent, "minimum", minCLIVersion().String())
+	} else if v.before(minCLIVersion()) {
+		cl.Close()
+		return nil, fmt.Errorf("%w: it is %s and the minimum is %s; run `codex update`", ErrCLITooOld, v, minCLIVersion())
+	}
 	log.Info("app-server ready", "userAgent", resp.UserAgent, "platform", resp.PlatformOS)
 	if err := c.notify(ctx, methodInitialized, nil); err != nil {
 		cl.Close()
