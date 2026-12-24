@@ -93,13 +93,16 @@ review itself.
   says so with that notification; the schema's only reason is high-risk cyber
   activity.
 - **A `config/read` or `model/list` response over the 16 MiB message bound
-  ends the connection, and the review fails before its turn.** Round 2 of the
-  review asked for these lookups to be isolated from the review's connection.
-  Declined as disproportionate: the bound applies to every response, both
-  carry a user's own settings or a short list (the configuration file this
-  was developed against is 36 KB), the failure is explicit and costs no turn,
-  and a pin avoids `config/read` altogether. Isolation would mean a second
-  app-server process for every review.
+  ends the connection, and the review fails before its turn.** Rounds 2 and 3
+  of the review asked for these lookups to be isolated from the review's
+  connection, because an advisory check should not be able to stop a review
+  and the `config/read` response is the full merged configuration, a
+  project's included. The author held that this is disproportionate: the
+  bound applies to every response, the configuration file this was developed
+  against is 36 KB, the failure is explicit and costs no turn, a pin avoids
+  `config/read` altogether, and isolation would mean a second app-server
+  process for every review. DR decided on 2026-12-23 to keep the behavior and
+  state it in the specification as an exception.
 
 ## Rejected alternatives
 
