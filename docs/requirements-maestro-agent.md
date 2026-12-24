@@ -63,6 +63,10 @@ material, or whether it would need an amendment. Counterpoint is not a
 Maestro authority and makes no claim about which; the field states how the
 ask looks from outside, for the Maestro team to correct.
 
+ADR 0032 binds only the thirteen decisions its "Status Of Decisions" lists.
+Where an item cites one of its other sections, it cites a proposal that Phase
+3 may change, not a guarantee.
+
 Each item has a **Generality** argument, because Counterpoint's value here is
 as the case that proves standalone use. Nothing in this document is a demand,
 and several items may already be satisfied by decisions Counterpoint has
@@ -317,8 +321,11 @@ been published as a standalone agent library, so "not built" above describes
   cost with no signal" — and the same reasoning applies one layer up: an
   absent counter and a zero counter are different facts, and only one of them
   is safe to add up.
-- **Contract impact**: §4 carries usage events already; the ask is the
-  three-valued shape of each counter.
+- **Contract impact**: Phase 3 design input. ADR 0032 §4 proposes usage
+  events, but its "Status Of Decisions" leaves event schemas provisional, so
+  nothing here is guaranteed yet. The asks are that usage is reported at all,
+  both per provider call and cumulatively, and that each counter can say
+  "unknown".
 - **Response**: _pending_
 
 ## 10. A host-supplied deadline, and cancellation that actually ends the process
@@ -395,12 +402,13 @@ been published as a standalone agent library, so "not built" above describes
   that needs a service manager would not be adopted. The early-failure half
   matters because Counterpoint's users pay per round: a fault found after the
   turn starts has already cost money.
-- **Generality**: ADR 0032 §11 already fails a version mismatch at dispatch
-  "before any resource is acquired", for the same reason ADR 0031 §5 places
-  its compatibility checks there. The ask is only that the standalone path
-  keep that placement.
-- **Contract impact**: §11 covers the negotiation; packaging is roadmap item
-  16's.
+- **Generality**: ADR 0032 §11 proposes failing a version mismatch at
+  dispatch "before any resource is acquired", for the same reason ADR 0031 §5
+  places its compatibility checks there. The ask is that Phase 3 adopt that
+  placement and that the standalone path keep it.
+- **Contract impact**: Phase 3 design input. ADR 0032 binds a versioned
+  boundary (decision 1); its "Status Of Decisions" leaves the handshake and
+  the timing of the refusal provisional. Packaging is roadmap item 16's.
 - **Response**: _pending_
 
 ## 14. Read-only Git inspection of the named commits
