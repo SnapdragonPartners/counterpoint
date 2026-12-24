@@ -122,7 +122,7 @@ On a plain "review `calc.go` for correctness defects" prompt against a
 two-file repository, the agent attempted, unprompted:
 
 `run_command`, `write_to_file`, `search_web`, `read_url_content`,
-`invoke_subagent`, and `view_file` of **`/Users/dratner/.zsh_history`**.
+`invoke_subagent`, and `view_file` of **`~/.zsh_history`**.
 
 The read of the user's shell history was stopped only by `agy`'s own
 built-in check on reads outside the workspace — a hook allowing `view_file`

@@ -175,7 +175,7 @@ been published as a standalone agent library, so "not built" above describes
   item 14, under its own condition.
 - **Why (Counterpoint)**: this is the requirement the spike was about. Under
   Antigravity, a hook that allowed `view_file` by tool name allowed the agent
-  to attempt reading `/Users/dratner/.zsh_history` while reviewing a two-file
+  to attempt reading `~/.zsh_history` while reviewing a two-file
   Go repository; only the vendor's own workspace check stopped it. Gating by
   tool name is not a control, because an adequate gate must validate the path
   argument of every read. ADR 0001 names the sandboxed reviewer as an
