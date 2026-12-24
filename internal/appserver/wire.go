@@ -55,6 +55,8 @@ const (
 	methodThreadNameSet   = "thread/name/set"
 	methodReviewStart     = "review/start"
 	methodTurnInterrupt   = "turn/interrupt"
+	methodModelList       = "model/list"
+	methodConfigRead      = "config/read"
 
 	notifyTurnStarted       = "turn/started"
 	notifyTurnCompleted     = "turn/completed"
@@ -103,10 +105,13 @@ type clientInfo struct {
 	Version string `json:"version"`
 }
 
+// Model is omitted when no model is pinned: thread/start then uses Codex's
+// configured default and thread/resume the model stored with the thread.
 type threadStartParams struct {
 	Cwd            string `json:"cwd"`
 	Sandbox        string `json:"sandbox"`
 	ApprovalPolicy string `json:"approvalPolicy"`
+	Model          string `json:"model,omitempty"`
 }
 
 type threadResumeParams struct {
@@ -114,6 +119,34 @@ type threadResumeParams struct {
 	Cwd            string `json:"cwd"`
 	Sandbox        string `json:"sandbox"`
 	ApprovalPolicy string `json:"approvalPolicy"`
+	Model          string `json:"model,omitempty"`
+}
+
+type modelListParams struct {
+	Cursor        string `json:"cursor,omitempty"`
+	IncludeHidden bool   `json:"includeHidden"`
+	ModelProvider string `json:"modelProvider,omitempty"`
+}
+
+type configReadParams struct {
+	Cwd           string `json:"cwd"`
+	IncludeLayers bool   `json:"includeLayers"`
+}
+
+// configReadResponse decodes only the setting used; the rest of the user's
+// Codex configuration is neither kept nor logged.
+type configReadResponse struct {
+	Config *struct {
+		ReviewModel *string `json:"review_model"`
+	} `json:"config"`
+}
+
+type modelListResponse struct {
+	Data []struct {
+		Model  string `json:"model"`
+		Hidden *bool  `json:"hidden"`
+	} `json:"data"`
+	NextCursor string `json:"nextCursor"`
 }
 
 type threadUnarchiveParams struct {
@@ -141,6 +174,7 @@ type threadResponse struct {
 		ID string `json:"id"`
 	} `json:"thread"`
 	Model           string          `json:"model"`
+	ModelProvider   string          `json:"modelProvider"`
 	ReasoningEffort *string         `json:"reasoningEffort"`
 	ApprovalPolicy  json.RawMessage `json:"approvalPolicy"`
 	Sandbox         sandboxPolicy   `json:"sandbox"`

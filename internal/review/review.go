@@ -125,6 +125,10 @@ type Reviewer interface {
 	// AddWarning queues a bridge-level warning for the next Review result
 	// under the same bounds as the reviewer's own warnings.
 	AddWarning(w string)
+	// Models returns the app-server's catalog for a model provider.
+	Models(ctx context.Context, provider string) ([]appserver.Model, error)
+	// ConfiguredReviewModel returns Codex's own review_model at cwd, or "".
+	ConfiguredReviewModel(ctx context.Context, cwd string) (string, error)
 	Review(ctx context.Context, threadID, instructions string) (*appserver.Review, error)
 	Close()
 }
@@ -165,7 +169,7 @@ type Options struct {
 	// NewReviewer starts an app-server session for one review. extraArgs
 	// are configuration overrides for that session, such as the sandbox
 	// settings of a build-capable review. When nil, DefaultReviewer with
-	// the codex executable and ReasoningEffort is used.
+	// the codex executable, ReasoningEffort and Model is used.
 	NewReviewer func(ctx context.Context, extraArgs []string) (Reviewer, error)
 	Logger      *slog.Logger
 	Version     string
@@ -173,6 +177,9 @@ type Options struct {
 	// when empty. The caller validates it with EffortAccepted before
 	// constructing the Service.
 	ReasoningEffort string
+	// Model pins the reviewer's model; Codex chooses when empty. The
+	// caller validates it with ModelAccepted.
+	Model string
 	// CheckoutRoot is the scratch root for build-capable reviews;
 	// scratch.ResolveRoot("") when empty.
 	CheckoutRoot string
@@ -185,8 +192,10 @@ type Service struct {
 	log          *slog.Logger
 	timeout      time.Duration
 	setupTimeout time.Duration
+	modelTimeout time.Duration
 	checkoutRoot string
 	effort       string
+	model        string // pinned model, or ""
 	// recordBytes estimates a history record's encoded size for eviction
 	// under size pressure; historyRecordBytes unless a test overrides it.
 	recordBytes func(state.HistoryRecord) int
@@ -204,28 +213,39 @@ func New(opts Options) *Service {
 	}
 	nr := opts.NewReviewer
 	if nr == nil {
-		nr = DefaultReviewer(opts.Version, effort, log)
+		nr = DefaultReviewer(opts.Version, effort, opts.Model, log)
 	}
-	return &Service{store: opts.Store, newReviewer: nr, log: log, timeout: Timeout, setupTimeout: SetupTimeout,
-		checkoutRoot: opts.CheckoutRoot, effort: effort, recordBytes: historyRecordBytes}
+	return &Service{store: opts.Store, newReviewer: nr, log: log, timeout: Timeout, setupTimeout: SetupTimeout, modelTimeout: modelCheckTimeout,
+		checkoutRoot: opts.CheckoutRoot, effort: effort, model: opts.Model, recordBytes: historyRecordBytes}
 }
 
 // DefaultReviewer starts codex app-server with the configured reasoning
-// effort and the session's extra configuration overrides. The handshake is
-// bounded by the setup context the service passes; the process lifetime is
+// effort and model and the session's extra configuration overrides. The
+// handshake is bounded by the setup context the service passes; the process lifetime is
 // owned by the client's Close.
-func DefaultReviewer(version, effort string, log *slog.Logger) func(ctx context.Context, extraArgs []string) (Reviewer, error) {
+func DefaultReviewer(version, effort, model string, log *slog.Logger) func(ctx context.Context, extraArgs []string) (Reviewer, error) {
 	return func(ctx context.Context, extraArgs []string) (Reviewer, error) {
-		args := append(appserver.DefaultArgs(), "-c", fmt.Sprintf("model_reasoning_effort=%q", effort))
-		args = append(args, extraArgs...)
+		args := append(reviewerArgs(effort, model), extraArgs...)
 		return appserver.Start(ctx, appserver.Options{
 			Command: appserver.DefaultCommand,
 			Args:    args,
+			Model:   model,
 			Version: version,
 			Stderr:  os.Stderr,
 			Logger:  log,
 		})
 	}
+}
+
+// reviewerArgs is the app-server command line for a review. Codex has a
+// review_model setting of its own that selects a review's model over the
+// thread's, so a pin has to override that as well as the thread's model.
+func reviewerArgs(effort, model string) []string {
+	args := append(appserver.DefaultArgs(), "-c", fmt.Sprintf("model_reasoning_effort=%q", effort))
+	if model != "" {
+		args = append(args, "-c", fmt.Sprintf("review_model=%q", model))
+	}
+	return args
 }
 
 // Review performs one review round, or replays an identical completed one.
@@ -440,6 +460,11 @@ func (s *Service) review(ctx context.Context, req Request) (*Result, error) {
 			if setupCtx.Err() != nil {
 				return nil, setupError(setupCtx, err)
 			}
+			// The thread is fine; archiving it, as the recovery hint
+			// suggests, would not change its model.
+			if errors.Is(err, appserver.ErrModelMismatch) {
+				return nil, err
+			}
 			return nil, fmt.Errorf("%w: workflow %s in %s: %w; %s", ErrThreadUnavailable, key, s.store.Path(), err, threadRecoveryHint)
 		}
 	} else {
@@ -459,14 +484,21 @@ func (s *Service) review(ctx context.Context, req Request) (*Result, error) {
 			reviewer.AddWarning("the new Codex thread could not be named; see the Counterpoint log")
 		}
 	}
+	unlisted := s.checkModel(setupCtx, reviewer, thread, cwd)
 	cancelSetup()
+	// The lookup swallows its own failures, so a caller that cancelled
+	// during it is noticed here: a turn requested on an ended context could
+	// still be sent and paid for.
+	if ctx.Err() != nil {
+		return nil, fmt.Errorf("review cancelled before its turn started: %w", context.Cause(ctx))
+	}
 	// The configured effort is logged as the policy in force. The reported
 	// value is what thread/start or thread/resume echoed back; the schema
 	// makes it nullable and thread/resume has been observed to omit it
 	// (issue #7), so an empty reported_effort means "not reported", not
 	// "no effort".
 	s.log.Info("review turn starting", "request", requestID, "workflow", key, "round", round, "thread", abbreviate(thread.ID),
-		"model", thread.Model, "effort", s.effort, "reported_effort", thread.ReasoningEffort,
+		"model", thread.Model, "configured_model", s.model, "effort", s.effort, "reported_effort", thread.ReasoningEffort,
 		"commit", target.Commit, "base", target.Base, "build", req.Build)
 
 	turnCtx, cancel := context.WithTimeoutCause(ctx, s.timeout, ErrTimeout)
@@ -475,6 +507,9 @@ func (s *Service) review(ctx context.Context, req Request) (*Result, error) {
 	if err != nil {
 		if errors.Is(context.Cause(turnCtx), ErrTimeout) {
 			err = fmt.Errorf("%w after %v: %w", ErrTimeout, s.timeout, err)
+		}
+		if unlisted && errors.Is(err, appserver.ErrTurnFailed) {
+			err = fmt.Errorf("%w; %s", err, unlistedModelHint)
 		}
 		s.log.Warn("review turn failed", "request", requestID, "workflow", key, "round", round, "thread", abbreviate(thread.ID), "error", err)
 		return nil, err

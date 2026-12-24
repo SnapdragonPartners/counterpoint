@@ -55,6 +55,53 @@ type fakeReviewer struct {
 	turns          int
 	noUsage        bool
 	forceUsage     *appserver.Usage
+
+	model            string // reported thread model; "fake" when empty
+	catalog          []appserver.Model
+	catalogErr       error
+	catalogProvider  string // provider the catalog was asked for
+	duringCatalog    func()
+	editThread       func(*appserver.Thread) // changes what a thread call reports
+	codexReviewModel string                  // Codex's own review_model setting
+	codexConfigErr   error
+	configCwd        string
+	stallCatalog     bool          // Models blocks until its context ends
+	catalogLeft      time.Duration // time to the deadline when Models was called
+}
+
+// report applies a test's changes to a thread response.
+func (f *fakeReviewer) report(th appserver.Thread) appserver.Thread {
+	if f.editThread != nil {
+		f.editThread(&th)
+	}
+	return th
+}
+
+func (f *fakeReviewer) threadModel() string {
+	if f.model != "" {
+		return f.model
+	}
+	return "fake"
+}
+
+func (f *fakeReviewer) ConfiguredReviewModel(_ context.Context, cwd string) (string, error) {
+	f.configCwd = cwd
+	return f.codexReviewModel, f.codexConfigErr
+}
+
+func (f *fakeReviewer) Models(ctx context.Context, provider string) ([]appserver.Model, error) {
+	f.catalogProvider = provider
+	if f.duringCatalog != nil {
+		f.duringCatalog()
+	}
+	if deadline, ok := ctx.Deadline(); ok {
+		f.catalogLeft = time.Until(deadline)
+	}
+	if f.stallCatalog {
+		<-ctx.Done()
+		return nil, ctx.Err()
+	}
+	return f.catalog, f.catalogErr
 }
 
 func (f *fakeReviewer) StartThread(ctx context.Context, cwd string, sb appserver.Sandbox) (appserver.Thread, error) {
@@ -70,7 +117,7 @@ func (f *fakeReviewer) StartThread(ctx context.Context, cwd string, sb appserver
 	if f.duringSetup != nil {
 		f.duringSetup(cwd)
 	}
-	return appserver.Thread{ID: fmt.Sprintf("thr_%d", len(f.started)), Model: "fake", ReasoningEffort: "xhigh"}, nil
+	return f.report(appserver.Thread{ID: fmt.Sprintf("thr_%d", len(f.started)), Model: f.threadModel(), Provider: "acme", ReasoningEffort: "xhigh"}), nil
 }
 
 func (f *fakeReviewer) ResumeThread(ctx context.Context, id, cwd string, sb appserver.Sandbox) (appserver.Thread, error) {
@@ -93,7 +140,7 @@ func (f *fakeReviewer) ResumeThread(ctx context.Context, id, cwd string, sb apps
 	if f.duringSetup != nil {
 		f.duringSetup(cwd)
 	}
-	th := appserver.Thread{ID: id, Model: "fake", ReasoningEffort: "xhigh"}
+	th := f.report(appserver.Thread{ID: id, Model: f.threadModel(), Provider: "acme", ReasoningEffort: "xhigh"})
 	if f.omitEffort {
 		th.ReasoningEffort = ""
 	}

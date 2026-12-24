@@ -9,6 +9,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/SnapdragonPartners/counterpoint/internal/config"
 )
 
 func TestRunVersion(t *testing.T) {
@@ -42,6 +44,15 @@ func TestRunRejectsUnknownFlag(t *testing.T) {
 	}
 	if stdout.Len() != 0 {
 		t.Fatalf("stdout = %q, want empty", stdout.String())
+	}
+}
+
+// A setting that loads and validates but never reaches the reviewer is
+// silent: reviews run on whatever Codex would have chosen.
+func TestConfigurationReachesTheReviewer(t *testing.T) {
+	opts := reviewOptions(config.Config{ReviewEffort: "low", ReviewModel: "gpt-6.2-sol"}, "/s/state.json", "/c", nil)
+	if opts.ReasoningEffort != "low" || opts.Model != "gpt-6.2-sol" || opts.CheckoutRoot != "/c" || opts.Store.Path() != "/s/state.json" {
+		t.Errorf("options = %+v, want every configured value", opts)
 	}
 }
 

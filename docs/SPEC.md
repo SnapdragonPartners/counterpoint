@@ -140,10 +140,13 @@ All four text fields are required. Output on success:
   human read that directly. Counterpoint adds no second interpretation.
 - `warnings` lists bridge-level events that did not stop the review but the
   caller should know about: declined server requests, an unarchived thread,
-  an unnamed thread, or tracked files changed in a disposable checkout. The
+  an unnamed thread, a newer model than the one used, or tracked files
+  changed in a disposable checkout. The
   list is bounded at 32 entries and 8 KiB in total; when entries are
   omitted, one final entry outside those bounds reports the count. Warnings
-  Counterpoint raises itself are fixed strings; identifiers quoted from
+  Counterpoint raises itself are fixed strings, except that the newer-model
+  warning names two models, each admitted only when it matches a strict
+  `<prefix>-<version>-<family>` pattern; identifiers quoted from
   server requests are truncated to 64 characters. Warnings are never spliced
   into the review text.
 - `replayed` is true when an identical completed request was answered from
@@ -390,7 +393,8 @@ Using the v2 method names:
 
 - `initialize`, carrying the client name `counterpoint` and its version,
   then the `initialized` notification before any thread call. A response
-  missing the handshake's required fields is reported as incompatible.
+  missing the handshake's required fields is reported as incompatible, and
+  a CLI older than the minimum version below is refused.
 - `thread/start` for a new workflow, `thread/resume` for a known one, both
   with the `never` approval policy, the sandbox mode for the round, and the
   working directory: the caller's worktree for a read-only round or the
@@ -415,6 +419,9 @@ Using the v2 method names:
   and `interrupted`. A `failed` turn returns the turn's error message and,
   when present, the Codex error code; an `interrupted` turn returns the
   reason Counterpoint interrupted it. Neither is persisted.
+- `model/list` after the thread call, and `config/read` when no model is
+  pinned, for the advisory checks in "Model and
+  reasoning effort".
 - `turn/interrupt` for cancellation, with five seconds' grace for the
   terminal event.
 - An explicit bounded response to every server-originated request.
@@ -460,8 +467,45 @@ warning and in the log.
 
 ### Model and reasoning effort
 
-Counterpoint does not select a model; Codex's configured default applies.
-It does set the reasoning effort, passed as a `model_reasoning_effort`
+`review_model` in the configuration file pins the reviewer's model. It is
+unset by default, and then Codex chooses: a new thread uses the top-level
+`model` in Codex's own configuration, which the Codex desktop app rewrites,
+and a resumed thread keeps the model stored with it.
+
+A pin is sent as the `model` parameter of both `thread/start` and
+`thread/resume`, because a resumed thread ignores a `model` override on the
+command line. Codex's own `review_model` setting, which selects a review's
+model over the thread's, is overridden to the same value. If the thread call
+reports any other model the review fails before a turn is started, so nothing
+is spent on the wrong one. The value is checked at startup only for the shape
+of a model name; whether the model exists is the app-server's to say. The pin
+covers what Counterpoint requests: Codex can still reroute a turn itself and
+announces that with `model/rerouted`, which Counterpoint does not act on.
+
+After the thread call Counterpoint reads the app-server's catalog with
+`model/list`, which runs no model, for at most ten seconds inside the setup
+budget. The catalog is the one for the thread's model provider, and the model
+compared is the one the review will use: the pin, or without one Codex's own
+`review_model` as `config/read` reports it for the working directory, or
+failing that the thread's. Without a usable catalog the configuration is not
+read, and when the provider or the model is not known nothing is said. The check is advisory, and a failure is logged and
+ignored, with two exceptions: a caller that cancels during it gets no turn,
+and a response over the 16 MiB message bound ends the connection like any
+other, so the review fails before its turn:
+
+- When the catalog offers a newer version of the model in use, the result
+  carries a warning naming it. Only the same family is compared, such as
+  `gpt-6.1-sol` with `gpt-6.2-sol`: families differ in price and purpose, not
+  age. Hidden models are not suggested, and a name that does not match the
+  version pattern yields no warning. Counterpoint never changes the model.
+- When a turn fails on a model the catalog does not list, the error says the
+  CLI may be too old for it, because Codex's own message blames the account.
+
+The catalog depends on the CLI's version, so "newer" means newer among the
+models this CLI is offered. An outdated CLI is not told about later models
+and gives no warning (`docs/design/review-model.md`).
+
+Counterpoint sets the reasoning effort, passed as a `model_reasoning_effort`
 override on the child's command line, so the reviewer runs at a deliberate
 level regardless of the user's interactive setting. The default is `high`,
 and `review_effort` in the configuration file selects one of `low`,
@@ -477,7 +521,7 @@ decision, not a configuration change. If the configured model rejects the
 selected value, the review fails with the app-server's error rather than
 retrying lower.
 The effective model and effort the thread call reports are logged beside the
-configured effort, because the reported effort is nullable and
+configured values, because the reported effort is nullable and
 `thread/resume` has been observed to omit it while the override remained in
 force.
 
@@ -491,7 +535,14 @@ messages, so a child that stops reading fails callers through their
 contexts instead of blocking them on the pipe.
 
 Counterpoint is developed against a recorded Codex CLI version, currently
-`codex-cli 0.153.1`, and does not enforce an exact version; `make schema`
+`codex-cli 0.180.0`. It requires at least 0.169.0, the first release whose
+`model/list` honors the provider it is asked for, and refuses an older one at
+the handshake, before any turn, with an error that says to run `codex
+update`. The version is read from the `userAgent` in the `initialize`
+response. When that does not carry a release version, as in a build from
+source, the minimum is not checked, the model catalog is not used, and the
+log says so. There is no upper
+bound; `make schema`
 regenerates the app-server schema from the installed CLI so protocol claims
 can be checked. An incompatible response to `initialize` or a required
 method fails the call clearly.
@@ -847,6 +898,7 @@ per-repository policy, which stays limited to `COUNTERPOINT.md`.
 ```json
 {
   "review_effort": "high",
+  "review_model": "gpt-6.2-sol",
   "state_file": "/absolute/path/state.json",
   "checkout_dir": "/absolute/path/checkouts"
 }
@@ -855,6 +907,7 @@ per-repository policy, which stays limited to `COUNTERPOINT.md`.
 | Key | Accepted | Default |
 | --- | --- | --- |
 | `review_effort` | `low`, `medium`, `high`, `xhigh` | `high` |
+| `review_model` | a model name: letters, digits, `.`, `_`, `:`, `/`, `-`, at most 128 | none; Codex chooses |
 | `state_file` | absolute path | `os.UserConfigDir()/counterpoint/state.json` |
 | `checkout_dir` | absolute path | `os.UserCacheDir()/counterpoint/checkouts` |
 
@@ -870,7 +923,8 @@ bare `null`; an unknown key, which would otherwise leave a misspelled
 setting silently inert; any content after the object, including a stray
 closing delimiter; a value of the wrong type; a key whose value is `null`,
 which once decoded is indistinguishable from omission and would silently
-apply the default; an effort outside the accepted set; a path that is not
+apply the default; an effort outside the accepted set; a
+`review_model` that is not shaped like a model name; a path that is not
 absolute; a key present but set to the empty string, which is a mistake
 rather than a request for the default; and a file over 64 KiB.
 
@@ -898,6 +952,7 @@ configuration file does own is listed under "Configuration".
 | Queued outbound app-server messages | 64 |
 | Warnings per review | 32 entries, 8 KiB, plus one omitted-count entry |
 | Identifier quoted in a warning | 64 characters |
+| Model catalog lookup | 10 seconds, 20 pages |
 | `COUNTERPOINT.md` | 16 KiB, UTF-8, regular file |
 | State file | 16 MiB |
 | Ledger records before the newest review | 2 |
@@ -964,7 +1019,8 @@ Not implemented, and not to be added without an accepted design. This list
 described the MVP's boundary; past the MVP it is narrowed as work is
 designed and accepted, and an entry is removed in the change that
 implements it rather than in advance (amended 2026-09-21, reviewer effort
-made configurable, `docs/design/configuration.md`):
+made configurable, `docs/design/configuration.md`; amended 2026-12-23,
+reviewer model made configurable, `docs/design/review-model.md`):
 
 - A resident daemon or network listener; durable completion after the MCP
   client disconnects, including persistent in-flight state and crash
@@ -976,7 +1032,7 @@ made configurable, `docs/design/configuration.md`):
 - Automatic implementation of findings; structured verdict enforcement or
   finding databases.
 - An explicit thread reset operation.
-- Configurable prompts, timeouts, or budgets; model selection; effort
+- Configurable prompts, timeouts, or budgets; automatic model selection; effort
   levels above the `xhigh` ceiling; per-repository policy beyond
   `COUNTERPOINT.md`.
 - Branch lifecycle management, state garbage collection, or a size bound on

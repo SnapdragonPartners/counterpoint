@@ -315,7 +315,8 @@ func (c *conn) notify(ctx context.Context, method string, params any) error {
 }
 
 // send encodes one message as a single line and queues it for the writer,
-// giving up when ctx ends or the connection is closing. A message that
+// giving up when ctx ends or the connection is closing. Nothing is queued on
+// a context that has already ended. A message that
 // slips into the queue as the writer dies is harmless: the caller waits
 // on closed, which fires once the reader has shut down.
 func (c *conn) send(ctx context.Context, msg any) error {
@@ -329,6 +330,11 @@ func (c *conn) send(ctx context.Context, msg any) error {
 	case <-c.writerDone:
 		return c.closedErr()
 	default:
+	}
+	// The select below picks at random when several cases are ready, so an
+	// ended context has to be ruled out first or the message could still go.
+	if err := ctx.Err(); err != nil {
+		return err
 	}
 	select {
 	case c.outbox <- data:

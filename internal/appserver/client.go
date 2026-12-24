@@ -25,6 +25,10 @@ const (
 	// maxCollectedText bounds the review text accumulated from deltas and
 	// messages for one turn.
 	maxCollectedText = MaxMessageSize
+
+	// maxModelPages bounds how many model/list pages Models follows, so a
+	// server that always returns another cursor cannot hold it.
+	maxModelPages = 20
 )
 
 // DefaultArgs are the arguments that start the app-server on stdio.
@@ -40,6 +44,7 @@ var (
 	ErrReviewTooLarge  = errors.New("review text exceeds the size limit")
 	ErrIncompatible    = errors.New("app-server response is incompatible with the expected protocol")
 	ErrPolicyMismatch  = errors.New("app-server did not apply the read-only, no-approval policy")
+	ErrModelMismatch   = errors.New("app-server did not apply the configured review model")
 )
 
 // Options configures Start.
@@ -49,6 +54,12 @@ type Options struct {
 	// Args are the full arguments; DefaultArgs when nil. Configuration
 	// overrides such as -c model_reasoning_effort=... belong here.
 	Args []string
+	// Model pins the model of every thread this client starts or resumes;
+	// a thread that comes back on another model is refused. Empty leaves
+	// the choice to Codex. It is a request parameter rather than a -c
+	// override because thread/resume keeps the model stored with the
+	// thread and ignores a -c model override (codex-cli 0.180.0).
+	Model string
 	// Version is reported in the initialize handshake.
 	Version string
 	// Stderr receives the child's diagnostics; discarded when nil. It is
@@ -60,10 +71,13 @@ type Options struct {
 
 // Client is a live app-server session.
 type Client struct {
-	c   *conn
-	log *slog.Logger
+	c     *conn
+	log   *slog.Logger
+	model string // pinned model, or ""
 
 	closeOnce sync.Once
+	// versionKnown is whether the CLI reported a release version.
+	versionKnown bool
 }
 
 // Sandbox is the policy a thread is started or resumed with. The zero value
@@ -128,8 +142,10 @@ func tomlString(s string) string {
 
 // Thread describes a started or resumed thread.
 type Thread struct {
-	ID              string
-	Model           string
+	ID    string
+	Model string
+	// Provider is the model provider the thread runs on.
+	Provider        string
 	ReasoningEffort string
 }
 
@@ -192,7 +208,7 @@ func Start(ctx context.Context, opts Options) (*Client, error) {
 	if err != nil {
 		return nil, err
 	}
-	cl := &Client{c: c, log: log}
+	cl := &Client{c: c, log: log, model: opts.Model}
 
 	params := initializeParams{ClientInfo: clientInfo{Name: clientName, Version: opts.Version}}
 	var resp initializeResponse
@@ -203,6 +219,14 @@ func Start(ctx context.Context, opts Options) (*Client, error) {
 	if resp.CodexHome == "" || resp.PlatformFamily == "" || resp.PlatformOS == "" || resp.UserAgent == "" {
 		cl.Close()
 		return nil, fmt.Errorf("app-server handshake: %w: initialize response lacks required fields", ErrIncompatible)
+	}
+	v, known := parseCLIVersion(resp.UserAgent)
+	cl.versionKnown = known
+	if !known {
+		log.Warn("Codex CLI version not recognized; minimum not checked and model catalog not used", "userAgent", resp.UserAgent, "minimum", minCLIVersion().String())
+	} else if v.before(minCLIVersion()) {
+		cl.Close()
+		return nil, fmt.Errorf("%w: it is %s and the minimum is %s; run `codex update`", ErrCLITooOld, v, minCLIVersion())
 	}
 	log.Info("app-server ready", "userAgent", resp.UserAgent, "platform", resp.PlatformOS)
 	if err := c.notify(ctx, methodInitialized, nil); err != nil {
@@ -216,11 +240,11 @@ func Start(ctx context.Context, opts Options) (*Client, error) {
 // the never approval policy.
 func (cl *Client) StartThread(ctx context.Context, cwd string, sb Sandbox) (Thread, error) {
 	var resp threadResponse
-	params := threadStartParams{Cwd: cwd, Sandbox: sb.mode(), ApprovalPolicy: approvalNever}
+	params := threadStartParams{Cwd: cwd, Sandbox: sb.mode(), ApprovalPolicy: approvalNever, Model: cl.model}
 	if err := cl.c.call(ctx, methodThreadStart, params, &resp); err != nil {
 		return Thread{}, err
 	}
-	return threadFromResponse(resp, cwd, sb)
+	return cl.checkedThread(resp, cwd, sb)
 }
 
 // ResumeThread resumes threadID at cwd with the given sandbox and the never
@@ -228,14 +252,87 @@ func (cl *Client) StartThread(ctx context.Context, cwd string, sb Sandbox) (Thre
 // caller fails closed rather than starting a replacement.
 func (cl *Client) ResumeThread(ctx context.Context, threadID, cwd string, sb Sandbox) (Thread, error) {
 	var resp threadResponse
-	params := threadResumeParams{ThreadID: threadID, Cwd: cwd, Sandbox: sb.mode(), ApprovalPolicy: approvalNever}
+	params := threadResumeParams{ThreadID: threadID, Cwd: cwd, Sandbox: sb.mode(), ApprovalPolicy: approvalNever, Model: cl.model}
 	if err := cl.c.call(ctx, methodThreadResume, params, &resp); err != nil {
 		return Thread{}, err
 	}
 	if resp.Thread.ID != threadID {
 		return Thread{}, fmt.Errorf("%w: resume returned thread %q, requested %q", ErrPolicyMismatch, resp.Thread.ID, threadID)
 	}
-	return threadFromResponse(resp, cwd, sb)
+	return cl.checkedThread(resp, cwd, sb)
+}
+
+// checkedThread validates the effective policy and, when a model is pinned,
+// that the thread is on it. Refusing here costs nothing; a review on the
+// wrong model would already have been paid for.
+func (cl *Client) checkedThread(resp threadResponse, cwd string, sb Sandbox) (Thread, error) {
+	t, err := threadFromResponse(resp, cwd, sb)
+	if err != nil {
+		return Thread{}, err
+	}
+	if cl.model != "" && t.Model != cl.model {
+		return Thread{}, fmt.Errorf("%w: thread is on %q, configured %q", ErrModelMismatch, t.Model, cl.model)
+	}
+	return t, nil
+}
+
+// Model is one entry of the app-server's model catalog.
+type Model struct {
+	Name string
+	// Hidden models are usable but not offered in Codex's picker.
+	Hidden bool
+}
+
+// ConfiguredReviewModel returns Codex's own review_model setting as it
+// applies at cwd, or "" when there is none. Codex uses it for a review in
+// preference to the thread's model.
+func (cl *Client) ConfiguredReviewModel(ctx context.Context, cwd string) (string, error) {
+	var resp configReadResponse
+	if err := cl.c.call(ctx, methodConfigRead, configReadParams{Cwd: cwd}, &resp); err != nil {
+		return "", err
+	}
+	if resp.Config == nil {
+		return "", fmt.Errorf("%w: config/read returned no config", ErrIncompatible)
+	}
+	if resp.Config.ReviewModel == nil {
+		return "", nil
+	}
+	return *resp.Config.ReviewModel, nil
+}
+
+// Models returns provider's model catalog, hidden entries included; an empty
+// provider means the app-server's default. The catalog is what this version
+// of the CLI is offered for the signed-in account: an older CLI is not told
+// about newer models.
+func (cl *Client) Models(ctx context.Context, provider string) ([]Model, error) {
+	if !cl.versionKnown {
+		// Such a build may ignore the provider and answer for another.
+		return nil, fmt.Errorf("%w: the CLI's version is unknown, so its catalog may not be the provider's", ErrIncompatible)
+	}
+	var models []Model
+	params := modelListParams{IncludeHidden: true, ModelProvider: provider}
+	for page := 0; page < maxModelPages; page++ {
+		var resp modelListResponse
+		if err := cl.c.call(ctx, methodModelList, params, &resp); err != nil {
+			return nil, err
+		}
+		// A page without its entries would pass for the end of the catalog
+		// and make a listed model look absent.
+		if resp.Data == nil {
+			return nil, fmt.Errorf("%w: model/list returned a page without data", ErrIncompatible)
+		}
+		for _, m := range resp.Data {
+			if m.Model == "" || m.Hidden == nil {
+				return nil, fmt.Errorf("%w: model/list returned an entry without a model or hidden flag", ErrIncompatible)
+			}
+			models = append(models, Model{Name: m.Model, Hidden: *m.Hidden})
+		}
+		if resp.NextCursor == "" {
+			return models, nil
+		}
+		params.Cursor = resp.NextCursor
+	}
+	return nil, fmt.Errorf("%w: model/list did not end within %d pages", ErrIncompatible, maxModelPages)
 }
 
 // UnarchiveThread restores an archived thread so it can be resumed. The
@@ -288,7 +385,7 @@ func threadFromResponse(resp threadResponse, requestedCwd string, sb Sandbox) (T
 	if err := checkSandbox(resp.Sandbox, sb); err != nil {
 		return Thread{}, err
 	}
-	t := Thread{ID: resp.Thread.ID, Model: resp.Model}
+	t := Thread{ID: resp.Thread.ID, Model: resp.Model, Provider: resp.ModelProvider}
 	if resp.ReasoningEffort != nil {
 		t.ReasoningEffort = *resp.ReasoningEffort
 	}

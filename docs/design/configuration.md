@@ -5,6 +5,10 @@ Design record for
 
 Status: Proposed (Claude, 2026-09-21)
 
+Amended 2026-12-23: the `review_model` key was added for
+[issue 50](https://github.com/SnapdragonPartners/counterpoint/issues/50); see
+`docs/design/review-model.md`.
+
 ## Problem
 
 Counterpoint pins the reviewer to `xhigh` and nothing about a run is

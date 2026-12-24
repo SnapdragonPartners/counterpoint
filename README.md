@@ -76,9 +76,9 @@ engine; the specification lists what is out of scope.
 
 - Go, for building Counterpoint.
 - A locally installed and authenticated Codex CLI that provides
-  `codex app-server`. Counterpoint is developed against `codex-cli 0.153.1`
-  and fails clearly on an incompatible protocol rather than enforcing an exact
-  version.
+  `codex app-server`. Version 0.169.0 or later is required, and an
+  older one is refused with a message saying so; `codex update` updates it.
+  Counterpoint is developed against `codex-cli 0.180.0`.
 - An MCP client such as Claude Code.
 
 ## Timeouts
@@ -216,6 +216,7 @@ follow `COUNTERPOINT_STATE_FILE`:
 ```json
 {
   "review_effort": "high",
+  "review_model": "gpt-6.2-sol",
   "state_file": "/absolute/path/state.json",
   "checkout_dir": "/absolute/path/checkouts"
 }
@@ -223,7 +224,18 @@ follow `COUNTERPOINT_STATE_FILE`:
 
 `review_effort` is one of `low`, `medium`, `high`, or `xhigh` and defaults to
 `high`; lower it to spend less model capacity per round, raise it when a
-change warrants a deeper read. Environment variables win over the file, which
+change warrants a deeper read.
+
+`review_model` pins the reviewer's model. Set it if you also use the Codex
+desktop app: the app rewrites the model in Codex's shared configuration,
+including when it upgrades a model by itself. Without a pin, reviews of a new
+branch follow that setting and reviews of a known branch keep the model they
+started with, unless Codex's own `review_model` overrides both. A review fails before spending anything if Codex does not apply the
+pinned model. With or without a pin, a review's warnings say when your Codex
+CLI lists a newer model of the same family. An outdated CLI does not list
+later models, so run `codex update` from time to time.
+
+Environment variables win over the file, which
 wins over the built-in defaults. A missing file means the defaults; a file
 that exists is validated at startup, so a typo fails before a review rather
 than during one. `docs/SPEC.md` has the full contract.

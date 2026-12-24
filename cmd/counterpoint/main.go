@@ -82,18 +82,24 @@ func run(ctx context.Context, args []string, stdin io.ReadCloser, stdout io.Writ
 	if err != nil {
 		return err
 	}
-	svc := review.New(review.Options{
+	svc := review.New(reviewOptions(cfg, statePath, checkoutRoot, log))
+	// configFile is empty when no file exists, which is the normal case
+	// and not a warning; it names the source of a surprising setting.
+	log.Info("counterpoint serving MCP on stdio", "version", version, "state", statePath,
+		"checkouts", checkoutRoot, "effort", cfg.ReviewEffort, "model", cfg.ReviewModel, "config_file", cfg.Path)
+	return mcpserver.Serve(ctx, mcpserver.New(ctx, svc, version, log), stdin, nopCloser{stdout})
+}
+
+// reviewOptions carries the resolved configuration to the review service.
+func reviewOptions(cfg config.Config, statePath, checkoutRoot string, log *slog.Logger) review.Options {
+	return review.Options{
 		Store:           state.NewStore(statePath),
 		Logger:          log,
 		Version:         version,
 		CheckoutRoot:    checkoutRoot,
 		ReasoningEffort: cfg.ReviewEffort,
-	})
-	// configFile is empty when no file exists, which is the normal case
-	// and not a warning; it names the source of a surprising setting.
-	log.Info("counterpoint serving MCP on stdio", "version", version, "state", statePath,
-		"checkouts", checkoutRoot, "effort", cfg.ReviewEffort, "config_file", cfg.Path)
-	return mcpserver.Serve(ctx, mcpserver.New(ctx, svc, version, log), stdin, nopCloser{stdout})
+		Model:           cfg.ReviewModel,
+	}
 }
 
 // nopCloser adapts the injected stdout to the transport's WriteCloser

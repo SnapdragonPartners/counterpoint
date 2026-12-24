@@ -192,3 +192,46 @@ func TestEndToEndAgainstFakeAppServer(t *testing.T) {
 		t.Errorf("repository modified by reviews:\n%s", status)
 	}
 }
+
+// The pin has to survive the whole default path: options, command line, and
+// the request parameter on both thread/start and thread/resume.
+func TestPinnedModelReachesTheAppServer(t *testing.T) {
+	self, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	bin := t.TempDir()
+	if err := os.Symlink(self, filepath.Join(bin, appserver.DefaultCommand)); err != nil {
+		t.Skipf("symlink unavailable: %v", err)
+	}
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	fakeState := filepath.Join(t.TempDir(), "fake-threads")
+	t.Setenv(apptest.ScenarioEnv, "normal")
+	t.Setenv(apptest.StateEnv, fakeState)
+
+	repo := newTestRepo(t)
+	svc := New(Options{
+		Store:        state.NewStore(filepath.Join(t.TempDir(), "state.json")),
+		Logger:       slog.New(slog.NewTextHandler(io.Discard, nil)),
+		CheckoutRoot: filepath.Join(t.TempDir(), "checkouts"),
+		Model:        "gpt-6.2-sol",
+	})
+	for round := 1; round <= 2; round++ {
+		commit := repo.git("rev-parse", "HEAD")
+		if round == 2 {
+			commit = repo.commit("feature-2")
+		}
+		if _, err := svc.Review(context.Background(), Request{Repo: repo.dir, Branch: "feature", Commit: commit, BranchNotes: "n"}); err != nil {
+			t.Fatalf("round %d: %v", round, err)
+		}
+	}
+	events, err := os.ReadFile(fakeState + ".events")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"\nmodel:gpt-6.2-sol\n", "\nreview_model:gpt-6.2-sol\n"} {
+		if n := strings.Count("\n"+string(events), want); n != 2 {
+			t.Errorf("%q recorded %d times, want once per round:\n%s", strings.TrimSpace(want), n, events)
+		}
+	}
+}
