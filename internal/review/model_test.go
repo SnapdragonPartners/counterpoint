@@ -120,9 +120,14 @@ func TestUnpinnedDiagnosticsUseCodexReviewModel(t *testing.T) {
 	// The configuration read can only cost time, or the connection, when
 	// there is no catalog to compare with.
 	t.Run("no catalog, no configuration read", func(t *testing.T) {
-		h, _, err := run(t, func(h *harness) { h.reviewer.catalogErr = errors.New("unknown version") })
-		if err != nil || h.reviewer.configCwd != "" {
-			t.Errorf("err = %v, configuration read at %q, want neither", err, h.reviewer.configCwd)
+		for name, setup := range map[string]func(h *harness){
+			"unavailable": func(h *harness) { h.reviewer.catalogErr = errors.New("unknown version") },
+			"empty":       func(h *harness) { h.reviewer.catalog = nil },
+		} {
+			h, _, err := run(t, setup)
+			if err != nil || h.reviewer.configCwd != "" {
+				t.Errorf("%s: err = %v, configuration read at %q, want neither", name, err, h.reviewer.configCwd)
+			}
 		}
 	})
 	t.Run("unreported provider means silent", func(t *testing.T) {

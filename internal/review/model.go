@@ -90,6 +90,9 @@ func (s *Service) checkModel(ctx context.Context, reviewer Reviewer, thread apps
 		s.log.Warn("model catalog not checked", "request", RequestIDFrom(ctx), "model", model, "error", err)
 		return false
 	}
+	if len(catalog) == 0 {
+		return false
+	}
 	// A pin sets Codex's review_model as well as the thread's model, so
 	// only an unpinned review can be on a model the thread does not report.
 	if s.model == "" {
@@ -115,7 +118,7 @@ func (s *Service) checkModel(ctx context.Context, reviewer Reviewer, thread apps
 			return false
 		}
 	}
-	return len(catalog) > 0
+	return true
 }
 
 // unlistedModelHint explains a failed turn on a model the CLI does not list.
