@@ -479,7 +479,8 @@ announces that with `model/rerouted`, which Counterpoint does not act on.
 
 After the thread call Counterpoint reads the app-server's catalog with
 `model/list`, which runs no model, for at most ten seconds inside the setup
-budget. The catalog is the one for the thread's model provider, and the model
+budget. The catalog is requested for the thread's model provider, which older
+CLIs ignore, and the model
 compared is the one the review will use: the pin, or without one Codex's own
 `review_model` as `config/read` reports it for the working directory, or
 failing that the thread's. The check is advisory, and a failure is logged and

@@ -113,6 +113,11 @@ func TestModelsFailures(t *testing.T) {
 	if _, err := cl.Models(context.Background(), ""); !errors.Is(err, ErrIncompatible) {
 		t.Errorf("endless catalog error = %v, want ErrIncompatible", err)
 	}
+	// The first page is good; the second lacks its entries.
+	cl = pinnedClient(t, "models-partial", "", "")
+	if got, err := cl.Models(context.Background(), ""); !errors.Is(err, ErrIncompatible) {
+		t.Errorf("partial catalog = %v, %v, want ErrIncompatible", got, err)
+	}
 	cl = pinnedClient(t, "models-error", "", "")
 	var refused *ServerError
 	if _, err := cl.Models(context.Background(), ""); !errors.As(err, &refused) {

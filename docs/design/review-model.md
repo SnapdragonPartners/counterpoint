@@ -87,7 +87,17 @@ review itself.
 - The catalog is requested for the thread's model provider, but
   `codex-cli 0.162.1` ignored that parameter and answered with its default
   catalog. On such a CLI, with a non-default provider, either diagnostic can
-  be wrong. Both are advisory.
+  be wrong. Both are advisory. Suppressing them would need a way to tell that
+  the parameter was ignored, and the response does not say which provider it
+  describes.
+- **A `config/read` or `model/list` response over the 16 MiB message bound
+  ends the connection, and the review fails before its turn.** Round 2 of the
+  review asked for these lookups to be isolated from the review's connection.
+  Declined as disproportionate: the bound applies to every response, both
+  carry a user's own settings or a short list (the configuration file this
+  was developed against is 36 KB), the failure is explicit and costs no turn,
+  and a pin avoids `config/read` altogether. Isolation would mean a second
+  app-server process for every review.
 
 ## Rejected alternatives
 

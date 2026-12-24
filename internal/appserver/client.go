@@ -291,9 +291,9 @@ func (cl *Client) ConfiguredReviewModel(ctx context.Context, cwd string) (string
 }
 
 // Models returns provider's model catalog, hidden entries included; an empty
-// provider means the app-server's default. The catalog is
-// what this version of the CLI is offered for the signed-in account: an
-// older CLI is not told about newer models.
+// provider means the app-server's default. The catalog is what this version
+// of the CLI is offered for the signed-in account: an older CLI is not told
+// about newer models.
 func (cl *Client) Models(ctx context.Context, provider string) ([]Model, error) {
 	var models []Model
 	params := modelListParams{IncludeHidden: true, ModelProvider: provider}
@@ -301,6 +301,11 @@ func (cl *Client) Models(ctx context.Context, provider string) ([]Model, error) 
 		var resp modelListResponse
 		if err := cl.c.call(ctx, methodModelList, params, &resp); err != nil {
 			return nil, err
+		}
+		// A page without its entries would pass for the end of the catalog
+		// and make a listed model look absent.
+		if resp.Data == nil {
+			return nil, fmt.Errorf("%w: model/list returned a page without data", ErrIncompatible)
 		}
 		for _, m := range resp.Data {
 			models = append(models, Model{Name: m.Model, Hidden: m.Hidden})

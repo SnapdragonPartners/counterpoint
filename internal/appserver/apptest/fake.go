@@ -433,6 +433,8 @@ func (f *fakeServer) handleModelList(env *envelope) {
 			first = append(first, entry("fake-hidden", true))
 		}
 		f.respond(env.ID, map[string]any{"data": first, "nextCursor": "page-2"})
+	case f.scenario == "models-partial":
+		f.respond(env.ID, map[string]any{})
 	default:
 		f.respond(env.ID, map[string]any{"data": []any{entry("fake-last", false)}, "nextCursor": nil})
 	}
