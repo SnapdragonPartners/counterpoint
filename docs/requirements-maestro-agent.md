@@ -168,8 +168,11 @@ been published as a standalone agent library, so "not built" above describes
   files, such as an `.env`, and with a hosted model anything the reviewer
   reads goes to the provider. Unless the user accepts the provider seeing
   every file in that directory, the host must grant a view that contains only
-  committed files: reads served from the named commits, or a checkout without
-  the user's untracked and ignored files.
+  the files of the named commits: reads served from those commits, or a
+  snapshot of them on disk. A snapshot has no Git metadata, or the host
+  excludes it from file access, because a `.git` directory or file leads to
+  the refs and objects of other branches. Git data then comes only through
+  item 14, under its own condition.
 - **Why (Counterpoint)**: this is the requirement the spike was about. Under
   Antigravity, a hook that allowed `view_file` by tool name allowed the agent
   to attempt reading `/Users/dratner/.zsh_history` while reviewing a two-file

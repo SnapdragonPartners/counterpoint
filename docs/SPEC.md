@@ -185,10 +185,11 @@ Before anything else, Counterpoint establishes, in this order:
 7. A merge base between the commit and the primary ref exists; it is the
    `base` of the review.
 
-Requiring a clean worktree at the tip means the files the reviewer reads on
-disk in a read-only review are exactly the files in the commit; the prompt
-still directs it to use Git for history and diffs rather than relying on
-working-tree state alone.
+Requiring a clean worktree at the tip means that, in a read-only review, Git
+reports no difference between the commit's files and those on disk. It does
+not limit what the reviewer can read: ignored files are still there. The
+prompt directs the reviewer to use Git for history and diffs rather than
+relying on working-tree state alone.
 
 On rounds after the first, the previously reviewed tip is named so the
 reviewer can concentrate on the delta while still validating the whole
