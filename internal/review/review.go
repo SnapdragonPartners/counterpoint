@@ -125,8 +125,10 @@ type Reviewer interface {
 	// AddWarning queues a bridge-level warning for the next Review result
 	// under the same bounds as the reviewer's own warnings.
 	AddWarning(w string)
-	// Models returns the app-server's model catalog.
-	Models(ctx context.Context) ([]appserver.Model, error)
+	// Models returns the app-server's catalog for a model provider.
+	Models(ctx context.Context, provider string) ([]appserver.Model, error)
+	// ConfiguredReviewModel returns Codex's own review_model at cwd, or "".
+	ConfiguredReviewModel(ctx context.Context, cwd string) (string, error)
 	Review(ctx context.Context, threadID, instructions string) (*appserver.Review, error)
 	Close()
 }
@@ -482,8 +484,14 @@ func (s *Service) review(ctx context.Context, req Request) (*Result, error) {
 			reviewer.AddWarning("the new Codex thread could not be named; see the Counterpoint log")
 		}
 	}
-	unlisted := s.checkModel(setupCtx, reviewer, thread.Model)
+	unlisted := s.checkModel(setupCtx, reviewer, thread, cwd)
 	cancelSetup()
+	// The lookup swallows its own failures, so a caller that cancelled
+	// during it is noticed here: a turn requested on an ended context could
+	// still be sent and paid for.
+	if ctx.Err() != nil {
+		return nil, fmt.Errorf("review cancelled before its turn started: %w", context.Cause(ctx))
+	}
 	// The configured effort is logged as the policy in force. The reported
 	// value is what thread/start or thread/resume echoed back; the schema
 	// makes it nullable and thread/resume has been observed to omit it

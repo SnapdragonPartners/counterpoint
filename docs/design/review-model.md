@@ -68,6 +68,10 @@ review itself.
   default is no guide either: it was an Astra model. Parsing the name is a
   convention rather than a contract, so a name that does not match gives no
   warning instead of a guess.
+- **Describe the model the review uses.** Without a pin Codex's own
+  `review_model` can differ from the thread's model, so it is read with
+  `config/read` first. If that fails, nothing is claimed. Only that one
+  setting is decoded from the user's Codex configuration.
 - **Explain a failure on an unlisted model.** This would have named the cause
   of the second incident. It is attached only when the catalog was read, is not
   empty, and does not list the model, hidden entries included.
@@ -79,6 +83,11 @@ review itself.
 - `model/rerouted` is not handled. Codex can move a turn to another model and
   says so with that notification; the schema's only reason is high-risk cyber
   activity.
+
+- The catalog is requested for the thread's model provider, but
+  `codex-cli 0.162.1` ignored that parameter and answered with its default
+  catalog. On such a CLI, with a non-default provider, either diagnostic can
+  be wrong. Both are advisory.
 
 ## Rejected alternatives
 

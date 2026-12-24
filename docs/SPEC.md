@@ -417,7 +417,8 @@ Using the v2 method names:
   and `interrupted`. A `failed` turn returns the turn's error message and,
   when present, the Codex error code; an `interrupted` turn returns the
   reason Counterpoint interrupted it. Neither is persisted.
-- `model/list` after the thread call, for the advisory checks in "Model and
+- `model/list` after the thread call, and `config/read` when no model is
+  pinned, for the advisory checks in "Model and
   reasoning effort".
 - `turn/interrupt` for cancellation, with five seconds' grace for the
   terminal event.
@@ -478,7 +479,11 @@ announces that with `model/rerouted`, which Counterpoint does not act on.
 
 After the thread call Counterpoint reads the app-server's catalog with
 `model/list`, which runs no model, for at most ten seconds inside the setup
-budget. It is advisory, and a failure is logged and ignored:
+budget. The catalog is the one for the thread's model provider, and the model
+compared is the one the review will use: the pin, or without one Codex's own
+`review_model` as `config/read` reports it for the working directory, or
+failing that the thread's. The check is advisory, and a failure is logged and
+ignored, but a caller that cancels during it gets no turn:
 
 - When the catalog offers a newer version of the model in use, the result
   carries a warning naming it. Only the same family is compared, such as

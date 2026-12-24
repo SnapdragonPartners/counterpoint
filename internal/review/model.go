@@ -71,20 +71,33 @@ func newerModel(current string, catalog []appserver.Model) string {
 	return name
 }
 
-// checkModel compares the thread's model with the catalog. It queues a
+// checkModel compares the review's model with the catalog. It queues a
 // warning when a newer model of the same family is listed, and reports
 // whether the catalog was read and does not list the model at all. It never
-// fails a review.
-func (s *Service) checkModel(ctx context.Context, reviewer Reviewer, model string) (unlisted bool) {
+// fails a review, and says nothing when the review's model is not known.
+func (s *Service) checkModel(ctx context.Context, reviewer Reviewer, thread appserver.Thread, cwd string) (unlisted bool) {
 	ctx, cancel := context.WithTimeout(ctx, s.modelTimeout)
 	defer cancel()
-	catalog, err := reviewer.Models(ctx)
+	model := thread.Model
+	// A pin sets Codex's review_model as well as the thread's model, so
+	// only an unpinned review can be on a model the thread does not report.
+	if s.model == "" {
+		configured, err := reviewer.ConfiguredReviewModel(ctx, cwd)
+		if err != nil {
+			s.log.Warn("review model not established", "request", RequestIDFrom(ctx), "thread_model", model, "error", err)
+			return false
+		}
+		if configured != "" {
+			model = configured
+		}
+	}
+	catalog, err := reviewer.Models(ctx, thread.Provider)
 	if err != nil {
 		s.log.Warn("model catalog not checked", "request", RequestIDFrom(ctx), "model", model, "error", err)
 		return false
 	}
 	if newer := newerModel(model, catalog); newer != "" {
-		reviewer.AddWarning(fmt.Sprintf("this review used %s; %s is the newest model of that family this Codex CLI lists. "+
+		reviewer.AddWarning(fmt.Sprintf("this review's model is %s; %s is the newest model of that family this Codex CLI lists. "+
 			"Set review_model in the Counterpoint configuration file to change it", model, newer))
 	}
 	for _, m := range catalog {

@@ -56,6 +56,7 @@ const (
 	methodReviewStart     = "review/start"
 	methodTurnInterrupt   = "turn/interrupt"
 	methodModelList       = "model/list"
+	methodConfigRead      = "config/read"
 
 	notifyTurnStarted       = "turn/started"
 	notifyTurnCompleted     = "turn/completed"
@@ -124,6 +125,20 @@ type threadResumeParams struct {
 type modelListParams struct {
 	Cursor        string `json:"cursor,omitempty"`
 	IncludeHidden bool   `json:"includeHidden"`
+	ModelProvider string `json:"modelProvider,omitempty"`
+}
+
+type configReadParams struct {
+	Cwd           string `json:"cwd"`
+	IncludeLayers bool   `json:"includeLayers"`
+}
+
+// configReadResponse decodes only the setting used; the rest of the user's
+// Codex configuration is neither kept nor logged.
+type configReadResponse struct {
+	Config *struct {
+		ReviewModel *string `json:"review_model"`
+	} `json:"config"`
 }
 
 type modelListResponse struct {
@@ -159,6 +174,7 @@ type threadResponse struct {
 		ID string `json:"id"`
 	} `json:"thread"`
 	Model           string          `json:"model"`
+	ModelProvider   string          `json:"modelProvider"`
 	ReasoningEffort *string         `json:"reasoningEffort"`
 	ApprovalPolicy  json.RawMessage `json:"approvalPolicy"`
 	Sandbox         sandboxPolicy   `json:"sandbox"`

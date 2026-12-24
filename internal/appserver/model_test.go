@@ -38,6 +38,9 @@ func TestPinnedModelIsRequestedOnStartAndResume(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	if stored.Provider != "fake" {
+		t.Errorf("provider = %q, want the reported one", stored.Provider)
+	}
 	if stored.Model != "fake-model" {
 		t.Fatalf("unpinned thread model = %q, want the server's choice", stored.Model)
 	}
@@ -89,8 +92,9 @@ func TestThreadOnAnotherModelIsRefused(t *testing.T) {
 }
 
 func TestModelsReadsEveryPage(t *testing.T) {
-	cl := pinnedClient(t, "normal", "", "")
-	got, err := cl.Models(context.Background())
+	statePath := filepath.Join(t.TempDir(), "threads")
+	cl := pinnedClient(t, "normal", statePath, "")
+	got, err := cl.Models(context.Background(), "acme")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -98,16 +102,51 @@ func TestModelsReadsEveryPage(t *testing.T) {
 	if !slices.Equal(got, want) {
 		t.Errorf("Models = %+v, want %+v", got, want)
 	}
+	// Every page has to come from the thread's provider.
+	if events, _ := os.ReadFile(statePath + ".events"); strings.Count(string(events), "catalog:acme\n") != 2 {
+		t.Errorf("provider not sent for both pages:\n%s", events)
+	}
 }
 
 func TestModelsFailures(t *testing.T) {
 	cl := pinnedClient(t, "models-endless", "", "")
-	if _, err := cl.Models(context.Background()); !errors.Is(err, ErrIncompatible) {
+	if _, err := cl.Models(context.Background(), ""); !errors.Is(err, ErrIncompatible) {
 		t.Errorf("endless catalog error = %v, want ErrIncompatible", err)
 	}
 	cl = pinnedClient(t, "models-error", "", "")
 	var refused *ServerError
-	if _, err := cl.Models(context.Background()); !errors.As(err, &refused) {
+	if _, err := cl.Models(context.Background(), ""); !errors.As(err, &refused) {
 		t.Errorf("refused catalog error = %v, want the server's error", err)
+	}
+}
+
+func TestConfiguredReviewModel(t *testing.T) {
+	statePath := filepath.Join(t.TempDir(), "threads")
+	t.Setenv(apptest.ScenarioEnv, "normal")
+	t.Setenv(apptest.StateEnv, statePath)
+	read := func(args ...string) (string, error) {
+		cl, err := Start(context.Background(), Options{
+			Command: os.Args[0], Args: append(DefaultArgs(), args...), Version: "test",
+			Logger: slog.New(slog.NewTextHandler(io.Discard, nil)),
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer cl.Close()
+		return cl.ConfiguredReviewModel(context.Background(), "/work/tree")
+	}
+	if got, err := read(); got != "" || err != nil {
+		t.Errorf("unset review_model = %q, %v, want empty", got, err)
+	}
+	if got, err := read("-c", `review_model="gpt-6.2-sol"`); got != "gpt-6.2-sol" || err != nil {
+		t.Errorf("review_model = %q, %v, want gpt-6.2-sol", got, err)
+	}
+	// Project configuration depends on the directory.
+	if events, _ := os.ReadFile(statePath + ".events"); !strings.Contains(string(events), "config-cwd:/work/tree\n") {
+		t.Errorf("cwd not sent:\n%s", events)
+	}
+	t.Setenv(apptest.ScenarioEnv, "config-shape")
+	if _, err := read(); !errors.Is(err, ErrIncompatible) {
+		t.Errorf("missing config error = %v, want ErrIncompatible", err)
 	}
 }

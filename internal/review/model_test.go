@@ -69,11 +69,79 @@ func TestReviewWarnsWhenANewerModelIsListed(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(res.Warnings) != 1 || !strings.Contains(res.Warnings[0], "used gpt-6.1-sol; gpt-6.2-sol is") {
+	if len(res.Warnings) != 1 || !strings.Contains(res.Warnings[0], "model is gpt-6.1-sol; gpt-6.2-sol is") {
 		t.Errorf("warnings = %q, want one naming both models", res.Warnings)
 	}
 	if strings.Contains(strings.Join(res.Warnings, " "), "astra") {
 		t.Errorf("warning suggests another family: %q", res.Warnings)
+	}
+}
+
+// Without a pin, Codex's own review_model decides the review's model, so the
+// diagnostics have to describe that model and not the thread's.
+func TestUnpinnedDiagnosticsUseCodexReviewModel(t *testing.T) {
+	catalog := visible("gpt-6.2-sol", "gpt-6.1-sol")
+	run := func(t *testing.T, setup func(h *harness)) (*harness, *Result, error) {
+		t.Helper()
+		h := newHarness(t)
+		h.reviewer.catalog = catalog
+		setup(h)
+		res, err := h.svc.Review(context.Background(), h.request(h.repo.git("rev-parse", "HEAD"), "r1"))
+		return h, res, err
+	}
+	t.Run("already on the newest", func(t *testing.T) {
+		h, res, err := run(t, func(h *harness) {
+			h.reviewer.model, h.reviewer.codexReviewModel = "gpt-6.1-sol", "gpt-6.2-sol"
+		})
+		if err != nil || len(res.Warnings) != 0 {
+			t.Errorf("warnings = %v, err = %v, want neither", res, err)
+		}
+		if h.reviewer.configCwd != h.repo.dir || h.reviewer.catalogProvider != "acme" {
+			t.Errorf("looked up cwd %q, provider %q; want the thread's", h.reviewer.configCwd, h.reviewer.catalogProvider)
+		}
+	})
+	t.Run("only the review model is unlisted", func(t *testing.T) {
+		_, _, err := run(t, func(h *harness) {
+			h.reviewer.model, h.reviewer.codexReviewModel = "gpt-6.2-sol", "gpt-6.3-astra"
+			h.reviewer.reviewErr = appserver.ErrTurnFailed
+		})
+		if err == nil || !strings.Contains(err.Error(), "codex update") {
+			t.Errorf("error = %v, want the outdated CLI hint", err)
+		}
+	})
+	t.Run("unknown means silent", func(t *testing.T) {
+		_, res, err := run(t, func(h *harness) {
+			h.reviewer.model, h.reviewer.codexConfigErr = "gpt-6.1-sol", errors.New("no config")
+		})
+		if err != nil || len(res.Warnings) != 0 {
+			t.Errorf("result = %+v, err = %v, want a review without warnings", res, err)
+		}
+	})
+	t.Run("a pin decides without asking", func(t *testing.T) {
+		_, res, err := run(t, func(h *harness) {
+			h.svc.model, h.reviewer.model = "gpt-6.1-sol", "gpt-6.1-sol"
+			h.reviewer.codexConfigErr = errors.New("must not be asked")
+		})
+		if err != nil || len(res.Warnings) != 1 {
+			t.Errorf("result = %+v, err = %v, want the newer-model warning", res, err)
+		}
+	})
+}
+
+// A cancelled caller must not be charged for a turn: the advisory lookup
+// absorbs its own errors, so the cancellation has to be noticed after it.
+func TestCancellationDuringCatalogLookupStartsNoTurn(t *testing.T) {
+	h := newHarness(t)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	h.reviewer.duringCatalog = cancel
+	h.reviewer.stallCatalog = true
+	_, err := h.svc.Review(ctx, h.request(h.repo.git("rev-parse", "HEAD"), "r1"))
+	if !errors.Is(err, context.Canceled) {
+		t.Errorf("error = %v, want context.Canceled", err)
+	}
+	if n := len(h.reviewer.instructions); n != 0 {
+		t.Errorf("%d turns started after cancellation, want none", n)
 	}
 }
 

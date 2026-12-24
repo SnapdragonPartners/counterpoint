@@ -56,11 +56,16 @@ type fakeReviewer struct {
 	noUsage        bool
 	forceUsage     *appserver.Usage
 
-	model        string // reported thread model; "fake" when empty
-	catalog      []appserver.Model
-	catalogErr   error
-	stallCatalog bool          // Models blocks until its context ends
-	catalogLeft  time.Duration // time to the deadline when Models was called
+	model            string // reported thread model; "fake" when empty
+	catalog          []appserver.Model
+	catalogErr       error
+	catalogProvider  string // provider the catalog was asked for
+	duringCatalog    func()
+	codexReviewModel string // Codex's own review_model setting
+	codexConfigErr   error
+	configCwd        string
+	stallCatalog     bool          // Models blocks until its context ends
+	catalogLeft      time.Duration // time to the deadline when Models was called
 }
 
 func (f *fakeReviewer) threadModel() string {
@@ -70,7 +75,16 @@ func (f *fakeReviewer) threadModel() string {
 	return "fake"
 }
 
-func (f *fakeReviewer) Models(ctx context.Context) ([]appserver.Model, error) {
+func (f *fakeReviewer) ConfiguredReviewModel(_ context.Context, cwd string) (string, error) {
+	f.configCwd = cwd
+	return f.codexReviewModel, f.codexConfigErr
+}
+
+func (f *fakeReviewer) Models(ctx context.Context, provider string) ([]appserver.Model, error) {
+	f.catalogProvider = provider
+	if f.duringCatalog != nil {
+		f.duringCatalog()
+	}
 	if deadline, ok := ctx.Deadline(); ok {
 		f.catalogLeft = time.Until(deadline)
 	}
@@ -94,7 +108,7 @@ func (f *fakeReviewer) StartThread(ctx context.Context, cwd string, sb appserver
 	if f.duringSetup != nil {
 		f.duringSetup(cwd)
 	}
-	return appserver.Thread{ID: fmt.Sprintf("thr_%d", len(f.started)), Model: f.threadModel(), ReasoningEffort: "xhigh"}, nil
+	return appserver.Thread{ID: fmt.Sprintf("thr_%d", len(f.started)), Model: f.threadModel(), Provider: "acme", ReasoningEffort: "xhigh"}, nil
 }
 
 func (f *fakeReviewer) ResumeThread(ctx context.Context, id, cwd string, sb appserver.Sandbox) (appserver.Thread, error) {

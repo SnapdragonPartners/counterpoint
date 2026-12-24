@@ -316,6 +316,8 @@ func (f *fakeServer) handle(env *envelope) {
 		f.handleThreadResume(env)
 	case "thread/unarchive":
 		f.handleThreadUnarchive(env)
+	case "config/read":
+		f.handleConfigRead(env)
 	case "model/list":
 		f.handleModelList(env)
 	case "thread/name/set":
@@ -382,6 +384,28 @@ func (f *fakeServer) requireInit(id json.RawMessage) bool {
 	return ok
 }
 
+// handleConfigRead reports the review_model given on the command line, or
+// null, among settings the client has no use for.
+func (f *fakeServer) handleConfigRead(env *envelope) {
+	if !f.requireInit(env.ID) {
+		return
+	}
+	var p struct {
+		Cwd string `json:"cwd"`
+	}
+	_ = json.Unmarshal(env.Params, &p)
+	f.recordEvent("config-cwd:" + p.Cwd)
+	if f.scenario == "config-shape" {
+		f.respond(env.ID, map[string]any{})
+		return
+	}
+	var reviewModel any
+	if f.config.reviewModel != "" {
+		reviewModel = f.config.reviewModel
+	}
+	f.respond(env.ID, map[string]any{"config": map[string]any{"model": "shared", "review_model": reviewModel}, "origins": map[string]any{}})
+}
+
 // handleModelList serves the catalog in two pages, so a client that ignores
 // the cursor misses the second.
 func (f *fakeServer) handleModelList(env *envelope) {
@@ -391,8 +415,10 @@ func (f *fakeServer) handleModelList(env *envelope) {
 	var p struct {
 		Cursor        string `json:"cursor"`
 		IncludeHidden bool   `json:"includeHidden"`
+		ModelProvider string `json:"modelProvider"`
 	}
 	_ = json.Unmarshal(env.Params, &p)
+	f.recordEvent("catalog:" + p.ModelProvider)
 	entry := func(name string, hidden bool) map[string]any {
 		return map[string]any{"id": name, "model": name, "hidden": hidden}
 	}

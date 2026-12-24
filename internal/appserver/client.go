@@ -140,8 +140,10 @@ func tomlString(s string) string {
 
 // Thread describes a started or resumed thread.
 type Thread struct {
-	ID              string
-	Model           string
+	ID    string
+	Model string
+	// Provider is the model provider the thread runs on.
+	Provider        string
 	ReasoningEffort string
 }
 
@@ -271,12 +273,30 @@ type Model struct {
 	Hidden bool
 }
 
-// Models returns the model catalog, hidden entries included. The catalog is
+// ConfiguredReviewModel returns Codex's own review_model setting as it
+// applies at cwd, or "" when there is none. Codex uses it for a review in
+// preference to the thread's model.
+func (cl *Client) ConfiguredReviewModel(ctx context.Context, cwd string) (string, error) {
+	var resp configReadResponse
+	if err := cl.c.call(ctx, methodConfigRead, configReadParams{Cwd: cwd}, &resp); err != nil {
+		return "", err
+	}
+	if resp.Config == nil {
+		return "", fmt.Errorf("%w: config/read returned no config", ErrIncompatible)
+	}
+	if resp.Config.ReviewModel == nil {
+		return "", nil
+	}
+	return *resp.Config.ReviewModel, nil
+}
+
+// Models returns provider's model catalog, hidden entries included; an empty
+// provider means the app-server's default. The catalog is
 // what this version of the CLI is offered for the signed-in account: an
 // older CLI is not told about newer models.
-func (cl *Client) Models(ctx context.Context) ([]Model, error) {
+func (cl *Client) Models(ctx context.Context, provider string) ([]Model, error) {
 	var models []Model
-	params := modelListParams{IncludeHidden: true}
+	params := modelListParams{IncludeHidden: true, ModelProvider: provider}
 	for page := 0; page < maxModelPages; page++ {
 		var resp modelListResponse
 		if err := cl.c.call(ctx, methodModelList, params, &resp); err != nil {
@@ -343,7 +363,7 @@ func threadFromResponse(resp threadResponse, requestedCwd string, sb Sandbox) (T
 	if err := checkSandbox(resp.Sandbox, sb); err != nil {
 		return Thread{}, err
 	}
-	t := Thread{ID: resp.Thread.ID, Model: resp.Model}
+	t := Thread{ID: resp.Thread.ID, Model: resp.Model, Provider: resp.ModelProvider}
 	if resp.ReasoningEffort != nil {
 		t.ReasoningEffort = *resp.ReasoningEffort
 	}
