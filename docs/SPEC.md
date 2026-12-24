@@ -185,10 +185,11 @@ Before anything else, Counterpoint establishes, in this order:
 7. A merge base between the commit and the primary ref exists; it is the
    `base` of the review.
 
-Requiring a clean worktree at the tip means the files the reviewer reads on
-disk in a read-only review are exactly the files in the commit; the prompt
-still directs it to use Git for history and diffs rather than relying on
-working-tree state alone.
+Requiring a clean worktree at the tip means that, in a read-only review, Git
+reports no difference between the commit's files and those on disk. It does
+not limit what the reviewer can read: ignored files are still there. The
+prompt directs the reviewer to use Git for history and diffs rather than
+relying on working-tree state alone.
 
 On rounds after the first, the previously reviewed tip is named so the
 reviewer can concentrate on the delta while still validating the whole
@@ -441,8 +442,11 @@ the working directory equal to the checkout. Counterpoint sets no
 language-specific variables; the prompt recommends `GOCACHE` under the cache
 directory and `GOPROXY=off` as the Go example. There is no Docker or other
 service access and no switch to add one: the reviewer acts on untrusted
-input, and the sandbox is what keeps a review inside its checkout
-(ADR 0001).
+input, and the sandbox is what keeps its writes inside the checkout, cache
+and temp directories and keeps its commands off the network (ADR 0001). In
+neither mode does Counterpoint request or verify a limit on what the reviewer
+reads: files elsewhere on the machine that the user can read may be readable,
+and whatever the reviewer reads goes to its model provider.
 
 As defense in depth, every server-originated request still receives an
 explicit bounded response: command and file-change approvals are

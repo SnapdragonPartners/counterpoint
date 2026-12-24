@@ -143,11 +143,16 @@ normally needs no change.
 - Bridge warnings returned with a review are capped at 32 entries totalling at
   most 8 KiB (8,192 bytes). When any are omitted, one additional final entry
   reports the omitted count; that marker is not counted against either cap.
+- The reviewer's sandbox limits writes and network, not reads. Counterpoint
+  neither requests nor verifies a limit on which files the reviewer can read,
+  so files outside the repository may be readable, and what the reviewer reads
+  is sent to its model provider.
 - A build-capable review runs offline, with no network and no access to
   Docker or any other service on the machine, and there is no switch to
   change that. The reviewer acts on untrusted input (the commit, the branch
   notes, the repository's `COUNTERPOINT.md`), so the sandbox is what keeps a
-  review from touching anything outside its checkout (`docs/adr/0001-threat-model.md`).
+  review from changing anything outside its checkout and its own cache and
+  temp directories (`docs/adr/0001-threat-model.md`).
   A Docker socket would undo that entirely: the daemon runs as root outside
   the sandbox and will mount any host path into a container, and a network
   would let the reviewer send the repository anywhere. Tests that need a
