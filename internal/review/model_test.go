@@ -176,7 +176,8 @@ func TestCancellationDuringCatalogLookupStartsNoTurn(t *testing.T) {
 	}
 }
 
-// The catalog is advisory: no failure of it may fail or annotate a review.
+// The catalog is advisory: a failure that leaves the connection usable may
+// neither fail nor annotate a review.
 func TestReviewSurvivesAnUnreadableCatalog(t *testing.T) {
 	h := newHarness(t)
 	h.reviewer.model = "gpt-6.1-sol"

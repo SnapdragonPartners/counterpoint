@@ -73,8 +73,10 @@ func newerModel(current string, catalog []appserver.Model) string {
 
 // checkModel compares the review's model with the catalog. It queues a
 // warning when a newer model of the same family is listed, and reports
-// whether the catalog was read and does not list the model at all. It never
-// fails a review, and says nothing when the review's model is not known.
+// whether the catalog was read and does not list the model at all. Its
+// failures do not fail a review while the connection stays usable; a response
+// over the message bound closes it. It says nothing when the review's model is
+// not known.
 func (s *Service) checkModel(ctx context.Context, reviewer Reviewer, thread appserver.Thread, cwd string) (unlisted bool) {
 	ctx, cancel := context.WithTimeout(ctx, s.modelTimeout)
 	defer cancel()
