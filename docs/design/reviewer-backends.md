@@ -261,10 +261,18 @@ attempt to read the user's shell history during a two-file code review — and
 one design lesson that should bind future candidates:
 
 **A reviewer's confinement must come from a boundary Counterpoint controls,
-not from the reviewer's own configuration.** Codex satisfies this through its
-sandbox plus the `checkSandbox` refusal on policy mismatch. No tested
-Antigravity configuration satisfied it. A future candidate should be assessed on this first,
-before its model quality, its cost, or its protocol ergonomics.
+not from the reviewer's own configuration.** For Codex, Counterpoint requests
+a sandbox and `checkSandbox` refuses a thread whose reported policy differs in
+mode, network access or, for a build review, writable roots. That covers
+writes and network. It does not cover reads: Counterpoint neither requests nor
+verifies that Codex reads only the reviewed repository, and the shell-history
+attempt above is a read. No tested Antigravity configuration confined the
+reviewer by a boundary Counterpoint controls.
+
+Confined reads are therefore a separate requirement for a future backend
+(item 3 of `docs/requirements-maestro-agent.md`), and a sandbox labelled
+read-only is not evidence of them. A future candidate should be assessed on
+both first, before its model quality, its cost, or its protocol ergonomics.
 
 Whether this rises to an amendment of ADR 0001 or stays here as a design
 consequence is DR's call; it sharpens the ADR's existing position rather than

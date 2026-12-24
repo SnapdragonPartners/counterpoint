@@ -181,8 +181,9 @@ been published as a standalone agent library, so "not built" above describes
 - **Contract impact**: additional to the ADRs as written. ADR 0030 §6 and ADR
   0032 binding decision 12 leave a runtime's own file tools unmediated and
   bounded by containment alone, so a conforming agent need not meet this
-  unless that containment is as tight as the grants above. ADR 0032 §8's "policy denial is data; a protocol violation is fatal" split
-  is already the behaviour Counterpoint needs on refusal.
+  unless that containment is as tight as the grants above. ADR 0032 §8
+  proposes that "policy denial is data; a protocol violation is fatal", which
+  is the behaviour Counterpoint needs on refusal and asks Phase 3 to keep.
 - **Response**: _pending_
 
 ## 4. A model identity pinned per invocation, with refusal rather than fallback
@@ -291,7 +292,7 @@ been published as a standalone agent library, so "not built" above describes
   must be able to distinguish "the reviewer found nothing to say" from "the
   turn produced nothing".
 - **Generality**: ADR 0032 §5's four independent axes exist precisely so that
-  distinct endings stop colliding, and its §8 enumerates fatal framing
+  distinct endings stop colliding, and its §8 proposes a list of fatal framing
   violations because "a specification whose fatal cases are unenforced is
   decorative". An empty terminal output reported as success is the same class
   of defect: it looks healthy right up to the point the work is lost.
@@ -342,17 +343,21 @@ been published as a standalone agent library, so "not built" above describes
   hands over Codex's per-thread writer lock when the child exits, so "the
   child has exited" is a state Counterpoint must be able to reach
   deterministically.
-- **Generality**: ADR 0032 §6 already requires every Orchestrator-forced
-  ending to close admission, drain admitted actions, fence the resource and
-  only then record a result. Counterpoint needs the local-transport case of
-  that to be exactly as strict, since §10 notes a broken stdio transport
-  produces restarts rather than reconnections.
-- **Contract impact**: partly additional. §6 requires fencing before a
-  result is recorded, but fencing is not process exit: it accepts an
-  `isolated` receipt, and an unconfirmed drain leaves the execution
-  nonterminal. §10 describes the stdio transport and does not promise that
-  cancellation reaps the child. Bounded child exit is a separate requirement
-  of the standalone path; Counterpoint cannot infer it from a receipt.
+- **Generality**: ADR 0032 binds one rule here (decision 8): on
+  cancellation, admitted actions drain and the resource is fenced before a
+  positive terminal result is recorded. Its §6 proposes a fuller sequence,
+  starting with closing admission, for every ending the Orchestrator forces.
+  That sequence is a Phase 3 design input. Any host with a deadline needs an
+  equally definite ending when the deadline passes, the protocol is violated
+  or the transport fails.
+- **Contract impact**: decision 8 covers the order of drain, fence and result
+  on cancellation. The rest is additional, and until it is settled the
+  standalone adapter must verify or supply it: the same discipline for
+  deadline expiry, protocol violations and transport failures, and a bounded
+  exit of the child process. Fencing is not process exit. §6 accepts an
+  `isolated` receipt and leaves an execution whose drain is unconfirmed
+  nonterminal, and §10 does not promise that cancellation reaps the child, so
+  Counterpoint cannot infer the exit from a receipt.
 - **Response**: _pending_
 
 ## 11. Liveness events during a long model call
@@ -365,7 +370,7 @@ been published as a standalone agent library, so "not built" above describes
   two; without liveness the host cannot tell a thinking reviewer from a wedged
   one, and the sleep incident showed what that costs.
 - **Generality**: any host with a timeout and a user watching needs it. ADR
-  0032 §4's "events report; records decide" is the right frame — liveness is
+  0032 §4's proposed "events report; records decide" is the right frame — liveness is
   reporting, not a record.
 - **Contract impact**: Phase 3 design input on the event vocabulary.
 - **Response**: _pending_
@@ -483,7 +488,7 @@ is not the same as adopting a factory:
   publishes nothing.
 - **Human approval and gates.** Counterpoint has no operator present during a
   review and a hard time bound. A policy denial must be data the agent can
-  read and continue from — ADR 0032 §8's behaviour — and no execution may
+  read and continue from, as ADR 0032 §8 proposes, and no execution may
   ever enter a wait for an answer nobody can give. The push and merge gates
   Counterpoint does have are human decisions outside any agent's reach.
 - **Habitats and deployed services.** Counterpoint reviews commits; it deploys
