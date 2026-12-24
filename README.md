@@ -223,8 +223,9 @@ change warrants a deeper read.
 
 `review_model` pins the reviewer's model. Set it if you also use the Codex
 desktop app: the app rewrites the model in Codex's shared configuration,
-including when it upgrades a model by itself, and without a pin reviews
-follow it. A review fails before spending anything if Codex does not apply the
+including when it upgrades a model by itself. Without a pin, reviews of a new
+branch follow that setting and reviews of a known branch keep the model they
+started with, unless Codex's own `review_model` overrides both. A review fails before spending anything if Codex does not apply the
 pinned model. With or without a pin, a review's warnings say when your Codex
 CLI lists a newer model of the same family. An outdated CLI does not list
 later models, so run `codex update` from time to time.

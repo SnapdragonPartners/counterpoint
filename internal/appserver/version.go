@@ -14,7 +14,7 @@ var ErrCLITooOld = errors.New("the installed Codex CLI is too old for Counterpoi
 // cliVersion is a release version of the Codex CLI.
 type cliVersion struct {
 	major, minor, patch int
-	prerelease          bool
+	prerelease          string // with its leading hyphen, or ""
 }
 
 // minCLIVersion is the first release whose model/list honors modelProvider.
@@ -24,7 +24,7 @@ func minCLIVersion() cliVersion { return cliVersion{major: 0, minor: 169, patch:
 
 // userAgentVersion matches the "<originator>/<version> (<os>...)" string the
 // app-server reports at initialize, which is where its version appears.
-var userAgentVersion = regexp.MustCompile(`^[^/]*/(\d{1,6})\.(\d{1,6})\.(\d{1,6})(-[0-9A-Za-z.-]+)?(?: |$)`)
+var userAgentVersion = regexp.MustCompile(`^[^/]*/(\d{1,6})\.(\d{1,6})\.(\d{1,6})(-[0-9A-Za-z.-]{1,64})?(?: |$)`)
 
 // parseCLIVersion reads the CLI's version from its user agent. ok is false
 // for an unrecognized string and for 0.0.0, which source builds report.
@@ -37,7 +37,7 @@ func parseCLIVersion(userAgent string) (v cliVersion, ok bool) {
 	v.major, _ = strconv.Atoi(m[1])
 	v.minor, _ = strconv.Atoi(m[2])
 	v.patch, _ = strconv.Atoi(m[3])
-	v.prerelease = m[4] != ""
+	v.prerelease = m[4]
 	return v, v.major != 0 || v.minor != 0 || v.patch != 0
 }
 
@@ -53,9 +53,9 @@ func (v cliVersion) before(w cliVersion) bool {
 	if v.patch != w.patch {
 		return v.patch < w.patch
 	}
-	return v.prerelease
+	return v.prerelease != ""
 }
 
 func (v cliVersion) String() string {
-	return fmt.Sprintf("%d.%d.%d", v.major, v.minor, v.patch)
+	return fmt.Sprintf("%d.%d.%d%s", v.major, v.minor, v.patch, v.prerelease)
 }
