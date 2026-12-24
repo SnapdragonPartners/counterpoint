@@ -79,7 +79,7 @@ review itself.
   returned its ten default entries for a provider that does not exist. With
   a non-default provider either diagnostic could then be wrong. Refusing at
   the handshake costs no turn. An unrecognized version is let through with a
-  log line, so that a change in the user agent's format, which the protocol
+  log line but without either diagnostic, so that a change in the user agent's format, which the protocol
   does not specify, cannot stop every review.
 - **Explain a failure on an unlisted model.** This would have named the cause
   of the second incident. It is attached only when the catalog was read, is not

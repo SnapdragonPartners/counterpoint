@@ -76,6 +76,8 @@ type Client struct {
 	model string // pinned model, or ""
 
 	closeOnce sync.Once
+	// versionKnown is whether the CLI reported a release version.
+	versionKnown bool
 }
 
 // Sandbox is the policy a thread is started or resumed with. The zero value
@@ -218,8 +220,10 @@ func Start(ctx context.Context, opts Options) (*Client, error) {
 		cl.Close()
 		return nil, fmt.Errorf("app-server handshake: %w: initialize response lacks required fields", ErrIncompatible)
 	}
-	if v, ok := parseCLIVersion(resp.UserAgent); !ok {
-		log.Warn("Codex CLI version not recognized; minimum not checked", "userAgent", resp.UserAgent, "minimum", minCLIVersion().String())
+	v, known := parseCLIVersion(resp.UserAgent)
+	cl.versionKnown = known
+	if !known {
+		log.Warn("Codex CLI version not recognized; minimum not checked and model catalog not used", "userAgent", resp.UserAgent, "minimum", minCLIVersion().String())
 	} else if v.before(minCLIVersion()) {
 		cl.Close()
 		return nil, fmt.Errorf("%w: it is %s and the minimum is %s; run `codex update`", ErrCLITooOld, v, minCLIVersion())
@@ -301,6 +305,10 @@ func (cl *Client) ConfiguredReviewModel(ctx context.Context, cwd string) (string
 // of the CLI is offered for the signed-in account: an older CLI is not told
 // about newer models.
 func (cl *Client) Models(ctx context.Context, provider string) ([]Model, error) {
+	if !cl.versionKnown {
+		// Such a build may ignore the provider and answer for another.
+		return nil, fmt.Errorf("%w: the CLI's version is unknown, so its catalog may not be the provider's", ErrIncompatible)
+	}
 	var models []Model
 	params := modelListParams{IncludeHidden: true, ModelProvider: provider}
 	for page := 0; page < maxModelPages; page++ {
@@ -314,7 +322,10 @@ func (cl *Client) Models(ctx context.Context, provider string) ([]Model, error) 
 			return nil, fmt.Errorf("%w: model/list returned a page without data", ErrIncompatible)
 		}
 		for _, m := range resp.Data {
-			models = append(models, Model{Name: m.Model, Hidden: m.Hidden})
+			if m.Model == "" || m.Hidden == nil {
+				return nil, fmt.Errorf("%w: model/list returned an entry without a model or hidden flag", ErrIncompatible)
+			}
+			models = append(models, Model{Name: m.Model, Hidden: *m.Hidden})
 		}
 		if resp.NextCursor == "" {
 			return models, nil

@@ -144,7 +144,7 @@ type configReadResponse struct {
 type modelListResponse struct {
 	Data []struct {
 		Model  string `json:"model"`
-		Hidden bool   `json:"hidden"`
+		Hidden *bool  `json:"hidden"`
 	} `json:"data"`
 	NextCursor string `json:"nextCursor"`
 }

@@ -533,7 +533,8 @@ Counterpoint is developed against a recorded Codex CLI version, currently
 the handshake, before any turn, with an error that says to run `codex
 update`. The version is read from the `userAgent` in the `initialize`
 response. When that does not carry a release version, as in a build from
-source, the minimum is not checked and the log says so. There is no upper
+source, the minimum is not checked, the model catalog is not used, and the
+log says so. There is no upper
 bound; `make schema`
 regenerates the app-server schema from the installed CLI so protocol claims
 can be checked. An incompatible response to `initialize` or a required

@@ -113,11 +113,20 @@ func TestModelsFailures(t *testing.T) {
 	if _, err := cl.Models(context.Background(), ""); !errors.Is(err, ErrIncompatible) {
 		t.Errorf("endless catalog error = %v, want ErrIncompatible", err)
 	}
-	// The first page is good; the second lacks its entries.
-	cl = pinnedClient(t, "models-partial", "", "")
-	if got, err := cl.Models(context.Background(), ""); !errors.Is(err, ErrIncompatible) {
-		t.Errorf("partial catalog = %v, %v, want ErrIncompatible", got, err)
+	// The first page is good; the second lacks its entries or their fields.
+	for _, scenario := range []string{"models-partial", "models-unnamed", "models-no-hidden"} {
+		cl = pinnedClient(t, scenario, "", "")
+		if got, err := cl.Models(context.Background(), ""); !errors.Is(err, ErrIncompatible) {
+			t.Errorf("%s = %v, %v, want ErrIncompatible", scenario, got, err)
+		}
 	}
+	// A build of unknown version may answer for another provider.
+	t.Setenv(apptest.UserAgentEnv, "counterpoint/0.0.0 (fake)")
+	cl = pinnedClient(t, "normal", "", "")
+	if got, err := cl.Models(context.Background(), ""); !errors.Is(err, ErrIncompatible) {
+		t.Errorf("catalog of an unknown version = %v, %v, want ErrIncompatible", got, err)
+	}
+	t.Setenv(apptest.UserAgentEnv, "")
 	cl = pinnedClient(t, "models-error", "", "")
 	var refused *ServerError
 	if _, err := cl.Models(context.Background(), ""); !errors.As(err, &refused) {
