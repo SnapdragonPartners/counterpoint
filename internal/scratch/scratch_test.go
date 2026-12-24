@@ -20,12 +20,61 @@ func git(t *testing.T, dir string, args ...string) string {
 	t.Helper()
 	cmd := exec.Command("git", args...)
 	cmd.Dir = dir
-	cmd.Env = append(os.Environ(), "GIT_CONFIG_GLOBAL=/dev/null", "GIT_CONFIG_NOSYSTEM=1", "GIT_TERMINAL_PROMPT=0")
+	cmd.Env = append(cleanGitEnv(), "GIT_CONFIG_GLOBAL=/dev/null", "GIT_CONFIG_NOSYSTEM=1", "GIT_TERMINAL_PROMPT=0")
 	out, err := cmd.CombinedOutput()
 	if err != nil {
 		t.Fatalf("git %s: %v\n%s", strings.Join(args, " "), err, out)
 	}
 	return strings.TrimSpace(string(out))
+}
+
+// cleanGitEnv drops Git redirect variables that a hook may export. Run from
+// the pre-commit hook during "git commit -a", an inherited GIT_INDEX_FILE
+// points this helper's "git add" at the commit's temporary index, which then
+// names a blob that exists only in the test repository and the commit fails.
+func cleanGitEnv() []string {
+	env := make([]string, 0, len(os.Environ()))
+	for _, kv := range os.Environ() {
+		if strings.HasPrefix(kv, "GIT_DIR=") || strings.HasPrefix(kv, "GIT_WORK_TREE=") || strings.HasPrefix(kv, "GIT_INDEX_FILE=") {
+			continue
+		}
+		env = append(env, kv)
+	}
+	return env
+}
+
+// The defect cleanGitEnv prevents shows only when the suite runs under a Git
+// hook, so each hook variable is set here and the git helper itself must
+// still act on the test repository.
+func TestGitHelperIgnoresHookVariables(t *testing.T) {
+	other := t.TempDir()
+	git(t, other, "init", "-q")
+	index := filepath.Join(other, "sacrificial-index")
+	for key, value := range map[string]string{
+		"GIT_DIR":        filepath.Join(other, ".git"),
+		"GIT_WORK_TREE":  other,
+		"GIT_INDEX_FILE": index,
+	} {
+		t.Run(key, func(t *testing.T) {
+			dir := t.TempDir()
+			git(t, dir, "init", "-q")
+			locate := func() string {
+				return git(t, dir, "rev-parse", "--absolute-git-dir", "--show-toplevel", "--git-path", "index")
+			}
+			want := locate()
+			t.Setenv(key, value)
+			if got := locate(); got != want {
+				t.Errorf("with %s set, git resolved\n%s\nwant\n%s", key, got, want)
+			}
+			if err := os.WriteFile(filepath.Join(dir, "file.txt"), []byte("x"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			git(t, dir, "add", "file.txt")
+			if _, err := os.Stat(index); !errors.Is(err, os.ErrNotExist) {
+				t.Errorf("git add wrote the inherited index (stat: %v)", err)
+			}
+		})
+	}
 }
 
 // newRepo builds a repository with one commit and returns it opened, with
