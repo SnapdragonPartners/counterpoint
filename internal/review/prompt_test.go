@@ -62,11 +62,16 @@ func TestPromptVerdictLine(t *testing.T) {
 			"\nCOUNTERPOINT VERDICT: APPROVE " + p.Commit + "\n",
 			"\nCOUNTERPOINT VERDICT: BLOCK " + p.Commit + "\n",
 			"End your overall explanation with exactly one of these two lines",
+			"Use the APPROVE line only when you completed the review and no blocking findings (P0 or P1) remain. Otherwise use the BLOCK line",
 			"Only this section sets the verdict line",
 		} {
 			if !strings.Contains(section, want) {
 				t.Errorf("checkout %q: verdict section lacks %q:\n%s", checkout, want, section)
 			}
+		}
+		// The prose rule must not ask for an approval the verdict line refuses.
+		if !strings.Contains(out, "If you completed the review and no blocking findings remain, say so explicitly and approve") {
+			t.Errorf("checkout %q: prose approval rule does not require a completed review:\n%s", checkout, out)
 		}
 		if strings.Contains(section, other) {
 			t.Errorf("checkout %q: verdict section names another commit:\n%s", checkout, section)

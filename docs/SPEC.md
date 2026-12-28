@@ -634,9 +634,9 @@ The rules ask the reviewer to inspect the commit with Git rather than the
 working tree alone; to treat the notes as claims to verify; to prioritize
 concrete correctness, robustness, security, and maintainability defects
 over style and label findings P0, P1, or suggestion; to cite files and
-lines; and to return findings ordered by severity with reasoning, or to say
-explicitly that nothing blocks and approve the commit by its full object
-id. The verdict line's format comes next. The project instructions follow when the commit has them, then the
+lines; and to return findings ordered by severity with reasoning, or, when
+the review was completed and nothing blocks, to say so explicitly and
+approve the commit by its full object id. The verdict line's format comes next. The project instructions follow when the commit has them, then the
 branch notes, delimited and marked as untrusted.
 
 Delimiters are `<<<LABEL>>>` and `<<<END LABEL>>>`; when the quoted text
