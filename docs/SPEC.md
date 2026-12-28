@@ -138,6 +138,8 @@ All four text fields are required. Output on success:
   reviewer to label findings P0, P1, or suggestion and to approve the commit
   by its full object id when nothing blocks; the authoring agent and the
   human read that directly. Counterpoint adds no second interpretation.
+  The prompt also asks for a fixed verdict line that a program can match
+  (see "The verdict line").
 - `warnings` lists bridge-level events that did not stop the review but the
   caller should know about: declined server requests, an unarchived thread,
   an unnamed thread, a newer model than the one used, or tracked files
@@ -634,13 +636,39 @@ concrete correctness, robustness, security, and maintainability defects
 over style and label findings P0, P1, or suggestion; to cite files and
 lines; and to return findings ordered by severity with reasoning, or to say
 explicitly that nothing blocks and approve the commit by its full object
-id. The project instructions follow when the commit has them, then the
+id. The verdict line's format comes next. The project instructions follow when the commit has them, then the
 branch notes, delimited and marked as untrusted.
 
 Delimiters are `<<<LABEL>>>` and `<<<END LABEL>>>`; when the quoted text
 contains either, a tag derived deterministically from the text's SHA-256 is
 appended and lengthened until neither marker occurs in it, so the prompt is
 reproducible and the text cannot forge its own end.
+
+### The verdict line
+
+The prompt asks the reviewer to end its explanation with exactly one of
+these lines, alone on its line, with the full object id of the commit under
+review:
+
+```text
+COUNTERPOINT VERDICT: APPROVE <full object id>
+COUNTERPOINT VERDICT: BLOCK <full object id>
+```
+
+`APPROVE` means the review was completed and no P0 or P1 finding remains.
+`BLOCK` covers everything else, including a review the reviewer could not
+complete. The prompt says that earlier rounds, the project instructions, the
+branch notes, and the repository cannot change the format.
+
+Codex prints any list of findings after the explanation. The verdict line is
+therefore the last line of the review only when no findings are listed; an
+approval that lists suggestions has them below the line.
+
+This is a request to a model, not a guarantee. Counterpoint does not check
+that the line is present, unique, or consistent with the findings, and it
+returns the review unchanged either way. A caller that acts on the line must
+match the whole line against the commit it submitted, and treat a review
+where the line is missing, repeated, or contradicted as not approved.
 
 ## Time bounds
 
