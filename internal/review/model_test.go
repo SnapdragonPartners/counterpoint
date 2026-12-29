@@ -176,6 +176,26 @@ func TestCancellationDuringCatalogLookupStartsNoTurn(t *testing.T) {
 	}
 }
 
+// The setup budget covers the lookup too. Its own bound must not hide that
+// the budget ran out: the review would start, and be paid for, after the call
+// should have failed.
+func TestSetupDeadlineDuringCatalogLookupStartsNoTurn(t *testing.T) {
+	h := newHarness(t)
+	h.svc.setupTimeout, h.svc.modelTimeout = 500*time.Millisecond, time.Minute
+	h.reviewer.stallCatalog = true
+	_, err := h.svc.Review(context.Background(), h.request(h.repo.git("rev-parse", "HEAD"), "r1"))
+	// Without this the deadline could have ended an earlier setup step.
+	if left := h.reviewer.catalogLeft; left <= 0 || left > h.svc.setupTimeout {
+		t.Fatalf("catalog lookup had %v left, want it reached within the setup budget of %v", left, h.svc.setupTimeout)
+	}
+	if !errors.Is(err, ErrSetupTimeout) {
+		t.Errorf("error = %v, want ErrSetupTimeout", err)
+	}
+	if n := len(h.reviewer.instructions); n != 0 {
+		t.Errorf("%d turns started after the setup deadline, want none", n)
+	}
+}
+
 // The catalog is advisory: a failure that leaves the connection usable may
 // neither fail nor annotate a review.
 func TestReviewSurvivesAnUnreadableCatalog(t *testing.T) {

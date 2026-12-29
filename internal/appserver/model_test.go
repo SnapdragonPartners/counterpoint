@@ -92,19 +92,24 @@ func TestThreadOnAnotherModelIsRefused(t *testing.T) {
 }
 
 func TestModelsReadsEveryPage(t *testing.T) {
-	statePath := filepath.Join(t.TempDir(), "threads")
-	cl := pinnedClient(t, "normal", statePath, "")
-	got, err := cl.Models(context.Background(), "acme")
-	if err != nil {
-		t.Fatal(err)
-	}
-	want := []Model{{Name: "fake-model"}, {Name: "fake-hidden", Hidden: true}, {Name: "fake-last"}}
-	if !slices.Equal(got, want) {
-		t.Errorf("Models = %+v, want %+v", got, want)
-	}
-	// Every page has to come from the thread's provider.
-	if events, _ := os.ReadFile(statePath + ".events"); strings.Count(string(events), "catalog:acme\n") != 2 {
-		t.Errorf("provider not sent for both pages:\n%s", events)
+	// An empty cursor continues the catalog: only null or an absent one ends it.
+	for _, scenario := range []string{"normal", "models-empty-cursor"} {
+		t.Run(scenario, func(t *testing.T) {
+			statePath := filepath.Join(t.TempDir(), "threads")
+			cl := pinnedClient(t, scenario, statePath, "")
+			got, err := cl.Models(context.Background(), "acme")
+			if err != nil {
+				t.Fatal(err)
+			}
+			want := []Model{{Name: "fake-model"}, {Name: "fake-hidden", Hidden: true}, {Name: "fake-last"}}
+			if !slices.Equal(got, want) {
+				t.Errorf("Models = %+v, want %+v", got, want)
+			}
+			// Every page has to come from the thread's provider.
+			if events, _ := os.ReadFile(statePath + ".events"); strings.Count(string(events), "catalog:acme\n") != 2 {
+				t.Errorf("provider not sent for both pages:\n%s", events)
+			}
+		})
 	}
 }
 

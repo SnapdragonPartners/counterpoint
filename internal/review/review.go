@@ -485,13 +485,16 @@ func (s *Service) review(ctx context.Context, req Request) (*Result, error) {
 		}
 	}
 	unlisted := s.checkModel(setupCtx, reviewer, thread, cwd)
-	cancelSetup()
-	// The lookup swallows its own failures, so a caller that cancelled
-	// during it is noticed here: a turn requested on an ended context could
-	// still be sent and paid for.
+	// The lookup swallows its own failures, so a caller that cancelled or a
+	// setup budget that ran out during it is noticed here: the turn would
+	// still be sent and paid for. The lookup's own bound ends neither.
 	if ctx.Err() != nil {
 		return nil, fmt.Errorf("review cancelled before its turn started: %w", context.Cause(ctx))
 	}
+	if err := setupCtx.Err(); err != nil {
+		return nil, setupError(setupCtx, fmt.Errorf("model catalog lookup: %w", err))
+	}
+	cancelSetup()
 	// The configured effort is logged as the policy in force. The reported
 	// value is what thread/start or thread/resume echoed back; the schema
 	// makes it nullable and thread/resume has been observed to omit it
