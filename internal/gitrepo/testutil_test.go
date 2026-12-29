@@ -31,6 +31,7 @@ func newTestRepo(t *testing.T, initialBranch string) *testRepo {
 	r.git("config", "user.email", "test@example.com")
 	r.git("config", "user.name", "Test")
 	r.git("config", "commit.gpgsign", "false")
+	r.git("config", "tag.gpgsign", "false")
 	r.commit("initial")
 	return r
 }
