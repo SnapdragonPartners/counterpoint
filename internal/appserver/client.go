@@ -327,7 +327,7 @@ func (cl *Client) Models(ctx context.Context, provider string) ([]Model, error) 
 			}
 			models = append(models, Model{Name: m.Model, Hidden: *m.Hidden})
 		}
-		if resp.NextCursor == "" {
+		if resp.NextCursor == nil {
 			return models, nil
 		}
 		params.Cursor = resp.NextCursor

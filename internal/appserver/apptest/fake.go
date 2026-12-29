@@ -419,9 +419,9 @@ func (f *fakeServer) handleModelList(env *envelope) {
 		return
 	}
 	var p struct {
-		Cursor        string `json:"cursor"`
-		IncludeHidden bool   `json:"includeHidden"`
-		ModelProvider string `json:"modelProvider"`
+		Cursor        *string `json:"cursor"`
+		IncludeHidden bool    `json:"includeHidden"`
+		ModelProvider string  `json:"modelProvider"`
 	}
 	_ = json.Unmarshal(env.Params, &p)
 	f.recordEvent("catalog:" + p.ModelProvider)
@@ -433,12 +433,17 @@ func (f *fakeServer) handleModelList(env *envelope) {
 		f.fail(env.ID, -32603, "catalog unavailable")
 	case f.scenario == "models-endless":
 		f.respond(env.ID, map[string]any{"data": []any{}, "nextCursor": "again"})
-	case p.Cursor == "":
+	case p.Cursor == nil:
+		next := "page-2"
+		if f.scenario == "models-empty-cursor" {
+			// The schema ends the catalog with null only, so this continues.
+			next = ""
+		}
 		first := []any{entry("fake-model", false)}
 		if p.IncludeHidden {
 			first = append(first, entry("fake-hidden", true))
 		}
-		f.respond(env.ID, map[string]any{"data": first, "nextCursor": "page-2"})
+		f.respond(env.ID, map[string]any{"data": first, "nextCursor": next})
 	case f.scenario == "models-unnamed":
 		f.respond(env.ID, map[string]any{"data": []any{map[string]any{"hidden": false}}})
 	case f.scenario == "models-no-hidden":

@@ -123,9 +123,9 @@ type threadResumeParams struct {
 }
 
 type modelListParams struct {
-	Cursor        string `json:"cursor,omitempty"`
-	IncludeHidden bool   `json:"includeHidden"`
-	ModelProvider string `json:"modelProvider,omitempty"`
+	Cursor        *string `json:"cursor,omitempty"`
+	IncludeHidden bool    `json:"includeHidden"`
+	ModelProvider string  `json:"modelProvider,omitempty"`
 }
 
 type configReadParams struct {
@@ -146,7 +146,8 @@ type modelListResponse struct {
 		Model  string `json:"model"`
 		Hidden *bool  `json:"hidden"`
 	} `json:"data"`
-	NextCursor string `json:"nextCursor"`
+	// NextCursor is opaque: only null or an absent one ends the catalog.
+	NextCursor *string `json:"nextCursor"`
 }
 
 type threadUnarchiveParams struct {
